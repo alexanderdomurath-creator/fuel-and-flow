@@ -966,8 +966,8 @@
   <!-- Sandbox-Banner im Demo-Modus (BL-18) -->
   <div id="demoSandboxBanner" role="region" aria-label="Demo-Modus" data-i18n-aria-label="demo.bannerAria" class="hidden bg-sky-500/15 border-b border-sky-500/40 px-4 py-1.5 backdrop-blur-md"></div>
   <!-- Warnbalken: ohne persönlichen Sync-Key werden Daten nicht gesichert -->
-  <div id="syncWarnBanner" role="alert" class="hidden bg-sky-500/15 border-b border-sky-500/35 px-4 py-1.5">
-    <div class="max-w-3xl mx-auto flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5 text-xs leading-snug text-sky-200">
+  <div id="syncWarnBanner" role="alert" class="hidden bg-sky-500/15 border-b border-sky-500/35 py-1.5">
+    <div class="w-full max-w-[1600px] mx-auto px-3 sm:px-5 lg:px-8 flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5 text-xs leading-snug text-sky-200">
       <span class="flex items-center gap-1.5"><svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 2 20h20Z"/><path d="M12 10v4"/><path d="M12 17h.01"/></svg><span data-i18n="sync.noKeyWarn">Kein Sync-Key hinterlegt – neue Daten werden nicht gesichert.</span></span>
       <span class="flex items-center gap-3 shrink-0">
         <button type="button" onclick="openBackupModal()" data-i18n="sync.loginBtn" class="px-2.5 py-0.5 rounded-lg bg-cyan-400 hover:bg-cyan-300 text-zinc-950 font-semibold">Mit Sync-Key anmelden</button>
@@ -975,8 +975,8 @@
       </span>
     </div>
   </div>
-  <header id="app-global-header" class="relative z-10 bg-bg/80 backdrop-blur-xl border-b border-border px-3 sm:px-4 py-2">
-    <div class="max-w-3xl mx-auto flex items-center justify-between gap-1.5 sm:gap-2">
+  <header id="app-global-header" class="relative z-10 bg-bg/80 backdrop-blur-xl border-b border-border py-2">
+    <div class="w-full max-w-[1600px] mx-auto px-3 sm:px-5 lg:px-8 flex items-center justify-between gap-1.5 sm:gap-2">
       <div class="flex items-center gap-1.5 sm:gap-2.5 min-w-0">
         <button id="back-btn" onclick="goBack()" title="Zurück" aria-label="Zurück" data-i18n-title="common.back" data-i18n-aria-label="common.back" class="hidden w-8 h-8 shrink-0 flex items-center justify-center rounded-xl bg-zinc-800/80 hover:bg-zinc-700 text-zinc-200 transition">
           <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -1049,7 +1049,7 @@
   </header>
   <!-- Pausen-Fortschrittsbalken (läuft in jedem Tab, solange eine Pause aktiv ist) -->
   <div id="restBar" class="hidden bg-cyan-950/95 backdrop-blur-md border-b border-cyan-500/40" role="timer" aria-live="off">
-    <div class="max-w-3xl mx-auto px-4 pt-2 pb-2.5">
+    <div class="w-full max-w-[1600px] mx-auto px-3 sm:px-5 lg:px-8 pt-2 pb-2.5">
       <div class="flex items-center justify-between gap-3">
         <div class="flex items-baseline gap-2 min-w-0">
           <span id="restBarTitle" data-i18n="rest.title" class="text-[11px] font-bold uppercase tracking-wider text-cyan-300">Pause</span>
@@ -1073,7 +1073,7 @@
   </div>
 
   <!-- Main Container -->
-  <main id="app-content" class="max-w-3xl mx-auto px-4 pt-4 space-y-5"></main>
+  <main id="app-content" class="w-full max-w-[1600px] mx-auto px-3 sm:px-5 lg:px-8 pt-4 space-y-5"></main>
 
   <!-- Bottom Navigation -->
   <nav class="telemetry-nav-bar fixed bottom-0 inset-x-0 z-30 px-2 pt-1.5" style="padding-bottom: calc(0.55rem + env(safe-area-inset-bottom, 0px));">
@@ -1109,20 +1109,20 @@
   <script src="ui-select.js?v=20261228-621"></script>
   <script src="unit-weights.js?v=20261226-586"></script>
   <script src="i18n.js?v=20261228-621"></script>
-  <script src="app.js?v=20261228-622"></script>
+  <script src="app.js?v=20261228-623"></script>
   <script src="dashboard-charts.js?v=20261228-613"></script>
   <script src="dms.js?v=20261228-621"></script>
   <script src="media-capture.js?v=20261226-572"></script>
   <script src="sport.js?v=20261226-605"></script>
-  <script src="inventory.js?v=20261228-621"></script>
-  <script src="lager.js?v=20261228-622"></script>
+  <script src="inventory.js?v=20261228-623"></script>
+  <script src="lager.js?v=20261228-623"></script>
   <script src="nonfood.js?v=20261222-558"></script>
   <script src="pharmacy.js?v=20261223-564"></script>
   <script src="habit-inventory.js?v=20261222-558"></script>
-  <script src="belege.js?v=20261223-563"></script>
-  <script src="materials.js?v=20261228-622"></script>
+  <script src="belege.js?v=20261228-623"></script>
+  <script src="materials.js?v=20261228-623"></script>
   <script src="materials-sync.js?v=20261228-622"></script>
-  <script src="materials-report.js?v=20261220-536"></script>
+  <script src="materials-report.js?v=20261228-623"></script>
   <script src="materials-prices.js?v=20261220-536"></script>
   <script src="materials-ean.js?v=20261228-618"></script>
   <script src="materials-dupes.js?v=20261220-536"></script>

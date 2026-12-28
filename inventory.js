@@ -3588,33 +3588,43 @@ function openInventoryModal(tab, opts = null) {
 function invRenderStock() {
   const _t = typeof t === 'function' ? t : (k, p) => k;
   const unv = invUnvaluedItems().length;
-  const act = (onclick, icon, label) => `<button type="button" onclick="${onclick}" class="flex-1 min-w-0 inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-2xl bg-card hover:bg-cardHover border border-border text-zinc-200 hover:text-white text-xs font-semibold transition">${uiIcon(icon, 'w-3.5 h-3.5 shrink-0')}<span class="truncate">${label}</span></button>`;
+  const act = (onclick, icon, label) => `<button type="button" onclick="${onclick}" class="flex-1 min-w-0 min-h-[42px] inline-flex items-center justify-center gap-1.5 py-2.5 px-4 rounded-xl bg-card hover:bg-cardHover border border-border text-zinc-200 hover:text-white text-xs font-semibold transition">${uiIcon(icon, 'w-3.5 h-3.5 shrink-0')}<span class="truncate">${label}</span></button>`;
   return `
-    <div class="space-y-2.5">
+    <div class="space-y-3">
       ${typeof invRenderOverview === 'function' ? invRenderOverview() : ''}
-      <div id="invStockCount" class="text-xs text-zinc-400 px-1">${invStockCountHtml()}</div>
-      <div class="flex flex-wrap items-center gap-2">
-        <div class="relative flex-1 min-w-[10rem]">
-          <span class="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500 pointer-events-none">${uiIcon('search', 'w-4 h-4')}</span>
+      <div class="flex flex-col sm:flex-row gap-2.5 w-full">
+        <div class="relative w-full flex-1 min-w-0">
+          <span class="absolute left-3.5 top-1/2 -translate-y-1/2 text-zinc-500 pointer-events-none">${uiIcon('search', 'w-4 h-4')}</span>
           <input id="invStockSearchInput" type="text" value="${invEsc(invStockFilter)}" placeholder="${invEsc(_t('inv.filterPh'))}" oninput="invStockFilter = this.value; document.getElementById('invStockClearBtn')?.classList.toggle('hidden', !this.value.trim()); invRefreshStockList()"
-            class="w-full pl-9 pr-8 py-2 rounded-2xl bg-card border border-border text-sm text-white placeholder:text-zinc-500" />
+            class="w-full min-h-[42px] pl-10 pr-9 py-2.5 rounded-xl bg-card border border-border text-sm text-white placeholder:text-zinc-500" />
           <button id="invStockClearBtn" type="button" onclick="invStockFilter=''; const i=document.getElementById('invStockSearchInput'); if(i){i.value='';i.focus();} this.classList.add('hidden'); invRefreshStockList()" aria-label="${invEsc(_t('inv.clearSearchAria'))}"
-            class="${String(invStockFilter || '').trim() ? '' : 'hidden '}absolute right-2.5 top-1/2 -translate-y-1/2 w-5 h-5 rounded-full bg-zinc-800 hover:bg-zinc-700 text-zinc-300 hover:text-white text-[11px] flex items-center justify-center transition">✕</button>
+            class="${String(invStockFilter || '').trim() ? '' : 'hidden '}absolute right-2.5 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full bg-zinc-800 hover:bg-zinc-700 text-zinc-300 hover:text-white text-xs flex items-center justify-center transition">✕</button>
         </div>
-        <div class="flex items-center gap-1.5 shrink-0">
+        <div class="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1 -mx-1 px-1 flex-nowrap shrink-0">
           <button type="button" onclick="invStockInStockOnly = !invStockInStockOnly; render()" aria-pressed="${invStockInStockOnly}"
-            class="shrink-0 px-3 py-2 rounded-2xl border text-xs font-semibold transition ${invStockInStockOnly ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300' : 'bg-card border-border text-zinc-300 hover:text-white'}">${_t('inv.filterInStock')}</button>
+            class="shrink-0 min-h-[42px] sm:min-h-[38px] px-4 py-2.5 sm:px-3 sm:py-1.5 rounded-xl border text-xs font-semibold whitespace-nowrap transition ${invStockInStockOnly ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300' : 'bg-card border-border text-zinc-300 hover:text-white'}">${_t('inv.filterInStock')}</button>
           <button type="button" onclick="invStockLowOnly = !invStockLowOnly; render()" aria-pressed="${invStockLowOnly}"
-            class="shrink-0 px-3 py-2 rounded-2xl border text-xs font-semibold transition ${invStockLowOnly ? 'bg-cyan-500/15 border-cyan-500/40 text-cyan-300' : 'bg-card border-border text-zinc-300 hover:text-white'}">${_t('inv.filterLow')}</button>
+            class="shrink-0 min-h-[42px] sm:min-h-[38px] px-4 py-2.5 sm:px-3 sm:py-1.5 rounded-xl border text-xs font-semibold whitespace-nowrap transition ${invStockLowOnly ? 'bg-cyan-500/15 border-cyan-500/40 text-cyan-300' : 'bg-card border-border text-zinc-300 hover:text-white'}">${_t('inv.filterLow')}</button>
           <button type="button" onclick="invStockNoPriceOnly = !invStockNoPriceOnly; render()" aria-pressed="${invStockNoPriceOnly}"
-            class="shrink-0 px-3 py-2 rounded-2xl border text-xs font-semibold transition ${invStockNoPriceOnly ? 'bg-cyan-500/15 border-cyan-500/40 text-cyan-300' : 'bg-card border-border text-zinc-300 hover:text-white'}">${_t('inv.filterNoPrice')}</button>
+            class="shrink-0 min-h-[42px] sm:min-h-[38px] px-4 py-2.5 sm:px-3 sm:py-1.5 rounded-xl border text-xs font-semibold whitespace-nowrap transition ${invStockNoPriceOnly ? 'bg-cyan-500/15 border-cyan-500/40 text-cyan-300' : 'bg-card border-border text-zinc-300 hover:text-white'}">${_t('inv.filterNoPrice')}</button>
         </div>
       </div>
-      <div class="flex gap-2">
+      <div class="flex flex-wrap gap-2">
         ${unv ? act('invOpenBackfill()', 'euro', _t('inv.btnValueItems', { n: unv })) : ''}
         ${act('invLowStockToShoppingList()', 'cart', _t('inv.btnRestock'))}
       </div>
-      <div id="invStockList" class="space-y-1.5 max-h-[42vh] overflow-y-auto pr-0.5">${invStockRowsHtml()}</div>
+      <div id="invStockCount" class="text-xs text-slate-400 px-1">${invStockCountHtml()}</div>
+      <div class="w-full lg:rounded-xl lg:bg-zinc-900/60 lg:border lg:border-border lg:overflow-hidden">
+        <div class="hidden lg:grid grid-cols-[minmax(0,1fr)_140px_120px_120px_120px_28px] gap-4 items-center text-xs uppercase tracking-wider text-slate-400 border-b border-white/10 py-2.5 px-4 bg-white/[0.02]">
+          <div>Artikel / Material</div>
+          <div>Kategorie</div>
+          <div class="text-right">Bestand</div>
+          <div class="text-right">Ø-Preis</div>
+          <div class="text-right">Gesamtwert</div>
+          <div></div>
+        </div>
+        <div id="invStockList" class="space-y-2.5 lg:space-y-0">${invStockRowsHtml()}</div>
+      </div>
     </div>`;
 }
 
@@ -3693,24 +3703,33 @@ function invStockRowsHtml() {
     const kgUnit = u === 'ml' ? 'l' : 'kg';
     const avg100 = Number(it.avgPricePer100g) || 0;
     const bar = min > 0 ? Math.max(3, Math.min(100, (it.currentGrams / (min * 2)) * 100)) : 0;
-    const stockBadge = noStock
-      ? `<span class="px-2 py-0.5 rounded-lg bg-zinc-900 border border-border text-zinc-400 text-xs font-medium">${_t('inv.stockEmptyBadge')}</span>`
-      : `<span class="px-2 py-0.5 rounded-lg ${low ? 'bg-cyan-500/15 border-cyan-500/35 text-cyan-300' : 'bg-cyan-500/15 border-cyan-500/35 text-cyan-300'} border text-xs font-semibold">${invFmtStock(it)}</span>`;
-    const valBadge = Number(it.totalValue) > 0
-      ? `<span class="px-2 py-0.5 rounded-lg bg-zinc-900 border border-border text-zinc-200 text-xs font-semibold">${invEur(it.totalValue)}</span>`
-      : `<span class="px-2 py-0.5 rounded-lg bg-zinc-900 border border-border text-zinc-500 text-xs">${_t('inv.stockUnvaluedBadge')}</span>`;
-    const mapBadge = avg100 > 0
-      ? `<span class="px-2 py-0.5 rounded-lg bg-sky-500/10 border border-sky-500/25 text-sky-300 text-xs font-medium">Ø ${invEur(avg100 * 10)}/${kgUnit}</span>`
-      : '';
+    const catInfo = typeof invItemCategory === 'function' && typeof invCategoryById === 'function' ? invCategoryById(invItemCategory(it)) : null;
+    const catLabel = catInfo && catInfo.label ? catInfo.label : '–';
+    const stockTxt = noStock ? _t('inv.stockEmptyBadge') : invFmtStock(it);
+    const valTxt = Number(it.totalValue) > 0 ? invEur(it.totalValue) : '–';
+    const avgTxt = avg100 > 0 ? `Ø ${invEur(avg100 * 10)}/${kgUnit}` : '–';
     return `
-      <button type="button" onclick="invOpenItem('${key}')" class="w-full flex items-center gap-3 rounded-2xl bg-card hover:bg-cardHover border ${low ? 'border-cyan-500/35' : 'border-border'} px-3.5 py-2.5 text-left transition">
-        <span class="w-9 h-9 shrink-0 rounded-xl bg-zinc-900 border border-border flex items-center justify-center ${low ? 'text-cyan-400' : 'text-zinc-300'}">${invItemIcon(it.name, 'w-4 h-4')}</span>
-        <span class="min-w-0 flex-1 space-y-1">
-          <span class="block text-sm font-semibold text-white truncate leading-snug">${invEsc(it.name)}</span>
-          <span class="flex flex-wrap items-center gap-1.5">${stockBadge}${valBadge}${mapBadge}</span>
-          ${min > 0 ? `<span class="block h-1 rounded-full bg-zinc-800 overflow-hidden"><span class="block h-full rounded-full ${low ? 'bg-cyan-400' : 'bg-cyan-400/80'}" style="width:${bar}%"></span></span>` : ''}
-        </span>
-        <span class="text-zinc-500 shrink-0">${uiIcon('chevron', 'w-5 h-5')}</span>
+      <button type="button" onclick="invOpenItem('${key}')" class="w-full text-left rounded-xl lg:rounded-none bg-card lg:bg-transparent hover:bg-cardHover/60 lg:hover:bg-white/[0.04] border ${low ? 'border-cyan-500/35' : 'border-border'} lg:border-0 lg:border-b lg:border-white/[0.06] transition-colors">
+        <div class="block lg:hidden p-3.5 sm:p-4 space-y-2.5">
+          <div class="flex items-center justify-between gap-2">
+            <span class="px-2 py-0.5 rounded-md ${low && !noStock ? 'bg-amber-500/15 border border-amber-500/35 text-amber-300' : 'bg-zinc-800/80 border border-border text-slate-300'} text-[11px] font-medium truncate max-w-[160px]">${low && !noStock ? 'Niedrig' : invEsc(catLabel)}</span>
+            <span class="flex items-center gap-1.5 shrink-0">
+              <span class="text-sm font-semibold tabular-nums text-white">${valTxt}</span>
+              <span class="text-slate-500">${uiIcon('chevron', 'w-4 h-4')}</span>
+            </span>
+          </div>
+          <div class="text-[15px] font-semibold text-white leading-snug break-words line-clamp-2">${invEsc(it.name)}</div>
+          <div class="text-xs text-slate-400 tabular-nums">${invEsc(stockTxt)}${avg100 > 0 ? ` · ${avgTxt}` : ''}</div>
+          ${min > 0 ? `<span class="block h-1.5 rounded-full bg-zinc-800 overflow-hidden"><span class="block h-full rounded-full ${low ? 'bg-cyan-400' : 'bg-cyan-400/80'}" style="width:${bar}%"></span></span>` : ''}
+        </div>
+        <div class="hidden lg:grid grid-cols-[minmax(0,1fr)_140px_120px_120px_120px_28px] gap-4 items-center px-4 py-3">
+          <div class="min-w-0 text-sm font-medium text-white truncate" title="${invEsc(it.name)}">${invEsc(it.name)}</div>
+          <div class="text-xs text-slate-400 truncate" title="${invEsc(catLabel)}">${invEsc(catLabel)}</div>
+          <div class="text-right text-sm tabular-nums ${noStock ? 'text-slate-500' : (low ? 'text-cyan-300 font-semibold' : 'text-zinc-200')}">${invEsc(stockTxt)}</div>
+          <div class="text-right text-sm tabular-nums text-slate-400">${avg100 > 0 ? `${invEur(avg100 * 10)}/${kgUnit}` : '–'}</div>
+          <div class="text-right text-sm font-semibold tabular-nums ${Number(it.totalValue) > 0 ? 'text-white' : 'text-slate-500'}">${valTxt}</div>
+          <div class="flex justify-end text-slate-500">${uiIcon('chevron', 'w-4 h-4')}</div>
+        </div>
       </button>`;
   }).join('');
 }

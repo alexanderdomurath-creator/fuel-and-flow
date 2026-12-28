@@ -1650,13 +1650,22 @@ function matDirRowsHtml() {
     const rowKey = String(m.id || (it && it.foodId) || m.name || '');
     const isExpanded = rowKey ? matDirExpandedIds.has(rowKey) : false;
 
+    const catInfo = !isRec && it && typeof invItemCategory === 'function' && typeof invCategoryById === 'function'
+      ? invCategoryById(invItemCategory(it))
+      : null;
+    const catLabel = isRec
+      ? (typeof t === 'function' ? t('mat.badgeRecipe') : 'Rezept')
+      : (isMed ? (typeof t === 'function' ? t('mat.phShort') : 'Hausapotheke') : (catInfo && catInfo.label ? catInfo.label : (m.nonFood ? 'Non-Food' : '–')));
+
     let priceRightHtml = '';
     let priceBadgeHtml = '';
+    let priceColHtml = '<span class="text-slate-500">–</span>';
     if (!isRec) {
       if (it && Number(it.avgPricePer100g) > 0) {
         const pTxt = `Ø ${invEur(it.avgPricePer100g * 10)}/${kgUnit}`;
-        priceRightHtml = `<span class="text-xs font-bold text-sky-300 whitespace-nowrap">${pTxt}</span>`;
-        priceBadgeHtml = `<span class="px-1.5 py-0.5 rounded-md bg-sky-500/10 border border-sky-500/25 text-sky-300 text-[10px] font-semibold whitespace-nowrap">${pTxt}</span>`;
+        priceRightHtml = `<span class="text-xs font-semibold tabular-nums text-sky-300 whitespace-nowrap">${pTxt}</span>`;
+        priceBadgeHtml = `<span class="px-1.5 py-0.5 rounded-md bg-sky-500/10 border border-sky-500/25 text-sky-300 text-[10px] font-semibold tabular-nums whitespace-nowrap">${pTxt}</span>`;
+        priceColHtml = `<span class="tabular-nums text-slate-400">${invEur(it.avgPricePer100g * 10)}/${kgUnit}</span>`;
       } else {
         let calc = null;
         try { if (m.id) calc = matCalc(m.id); } catch (e) {}
@@ -1664,24 +1673,30 @@ function matDirRowsHtml() {
           const per100 = (calc.cost / (m.yieldQuantity || 1)) * 100;
           const isEst = (calc.estimated || []).length > 0;
           const pTxt = `${isEst ? '≈ ' : ''}${invEur(per100 * 10)}/${kgUnit}`;
-          priceRightHtml = `<span class="text-xs font-bold ${isEst ? 'text-zinc-300' : 'text-zinc-400'} whitespace-nowrap"${isEst && m.estPriceSrc ? ` title="${invEsc(m.estPriceSrc)}"` : ''}>${pTxt}</span>`;
-          priceBadgeHtml = `<span class="px-1.5 py-0.5 rounded-md bg-zinc-900 border border-border ${isEst ? 'text-zinc-300' : 'text-zinc-400'} text-[10px] font-medium whitespace-nowrap"${isEst && m.estPriceSrc ? ` title="${invEsc(m.estPriceSrc)}"` : ''}>${pTxt}</span>`;
+          priceRightHtml = `<span class="text-xs font-semibold tabular-nums ${isEst ? 'text-zinc-300' : 'text-zinc-400'} whitespace-nowrap"${isEst && m.estPriceSrc ? ` title="${invEsc(m.estPriceSrc)}"` : ''}>${pTxt}</span>`;
+          priceBadgeHtml = `<span class="px-1.5 py-0.5 rounded-md bg-zinc-900 border border-border ${isEst ? 'text-zinc-300' : 'text-zinc-400'} text-[10px] font-medium tabular-nums whitespace-nowrap"${isEst && m.estPriceSrc ? ` title="${invEsc(m.estPriceSrc)}"` : ''}>${pTxt}</span>`;
+          priceColHtml = `<span class="tabular-nums text-slate-400"${isEst && m.estPriceSrc ? ` title="${invEsc(m.estPriceSrc)}"` : ''}>${pTxt}</span>`;
         } else if (!isMed) {
-          priceRightHtml = `<span class="text-[11px] font-semibold text-cyan-400 whitespace-nowrap">${typeof t === 'function' ? t('mat.noPrice') : 'ohne Preis'}</span>`;
+          priceRightHtml = `<span class="text-xs font-semibold text-cyan-400 whitespace-nowrap">${typeof t === 'function' ? t('mat.noPrice') : 'ohne Preis'}</span>`;
           priceBadgeHtml = `<span class="px-1.5 py-0.5 rounded-md bg-zinc-900 border border-border text-cyan-400 text-[10px] font-medium whitespace-nowrap">${typeof t === 'function' ? t('mat.noPrice') : 'ohne Preis'}</span>`;
+          priceColHtml = `<span class="text-xs text-cyan-400/90">${typeof t === 'function' ? t('mat.noPrice') : 'ohne Preis'}</span>`;
         }
       }
     }
 
     let recInfo = '';
     let recCostRight = '';
+    let recCostRaw = '';
     if (isRec) {
       const rec = (state.recipes || []).find(r => r.id === m.recipeId);
       let cost = null;
       try { const c = matCalc(m.id); cost = c.complete ? `${(c.estimated || []).length ? '≈ ' : ''}${invEur(c.cost)}` : `≥ ${invEur(c.cost)}`; } catch (e) {}
       const diff = rec ? Math.round(x.kcal - calcRecipeTotals(rec).kcal) : 0;
       recInfo = `${typeof t === 'function' ? t('mat.ingCount', { n: matBomOf(m.id).length }) : `${matBomOf(m.id).length} Zutaten`}${cost ? ' · ' + (typeof t === 'function' ? t('mat.perPortShort', { cost }) : cost + ' / Port.') : ''}${Math.abs(diff) > 10 ? ` · <span class="text-cyan-400">Δ ${diff > 0 ? '+' : ''}${diff} kcal</span>` : ''}`;
-      if (cost) recCostRight = `<span class="text-xs font-bold text-cyan-300 whitespace-nowrap">${cost}</span>`;
+      if (cost) {
+        recCostRight = `<span class="text-sm font-semibold tabular-nums text-cyan-300 whitespace-nowrap">${cost}</span>`;
+        recCostRaw = cost;
+      }
     }
 
     const openAction = isRec
@@ -1692,33 +1707,44 @@ function matDirRowsHtml() {
       ? `<span class="px-1.5 py-0.5 rounded-md bg-zinc-900 border border-border text-zinc-400 text-[10px] font-mono whitespace-nowrap">EAN ${invEsc(eans[0])}${eans.length > 1 ? ` (+${eans.length - 1})` : ''}</span>`
       : '';
     const eanBtn = !isRec && m.id
-      ? `<button type="button" onclick="event.stopPropagation(); matEanOpen('${invEsc(m.id)}')" title="${typeof t === 'function' ? t('mat.editEanTitle') : 'Stammsatz / EAN bearbeiten'}" class="shrink-0 px-2.5 py-1 rounded-xl border text-xs font-semibold transition ${eans.length ? 'border-border text-zinc-300 bg-zinc-800 hover:bg-zinc-700' : 'border-cyan-500/40 text-cyan-300 bg-cyan-500/10 hover:bg-cyan-500/20'}">${eans.length ? '✎ EAN' : '+ EAN'}</button>`
+      ? `<button type="button" onclick="event.stopPropagation(); matEanOpen('${invEsc(m.id)}')" title="${typeof t === 'function' ? t('mat.editEanTitle') : 'Stammsatz / EAN bearbeiten'}" class="shrink-0 min-h-[36px] sm:min-h-0 px-3 py-1.5 sm:px-2.5 sm:py-1 rounded-xl border text-xs font-semibold transition ${eans.length ? 'border-border text-zinc-300 bg-zinc-800 hover:bg-zinc-700' : 'border-cyan-500/40 text-cyan-300 bg-cyan-500/10 hover:bg-cyan-500/20'}">${eans.length ? '✎ EAN' : '+ EAN'}</button>`
       : '';
     const toRecBtn = !isRec && m.id && !m.nonFood && !isMed && typeof mtrOpen === 'function'
-      ? `<button type="button" onclick="event.stopPropagation(); mtrOpen('${invEsc(m.id)}')" title="${typeof t === 'function' ? t('mat.toRecipeTitle') : 'In Rezept mit Zutaten umwandeln'}" aria-label="${typeof t === 'function' ? t('mat.toRecipeTitle') : 'In Rezept umwandeln'}" class="shrink-0 px-2.5 py-1 rounded-xl border border-border bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-xs font-semibold transition">↳</button>`
+      ? `<button type="button" onclick="event.stopPropagation(); mtrOpen('${invEsc(m.id)}')" title="${typeof t === 'function' ? t('mat.toRecipeTitle') : 'In Rezept mit Zutaten umwandeln'}" aria-label="${typeof t === 'function' ? t('mat.toRecipeTitle') : 'In Rezept umwandeln'}" class="shrink-0 min-h-[36px] sm:min-h-0 px-3 py-1.5 sm:px-2.5 sm:py-1 rounded-xl border border-border bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-xs font-semibold transition">↳</button>`
       : '';
     const mergeBtn = !isRec && m.id && typeof mdOpenHarmonize === 'function'
-      ? `<button type="button" onclick="event.stopPropagation(); mdOpenHarmonize('${invEsc(m.id)}')" title="${typeof t === 'function' ? t('mat.mergeTitle') : 'Mit anderem Artikel zusammenführen'}" aria-label="${typeof t === 'function' ? t('mat.mergeTitle') : 'Artikel zusammenführen'}" class="shrink-0 px-2.5 py-1 rounded-xl border border-border bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-xs font-semibold transition">⇄</button>`
+      ? `<button type="button" onclick="event.stopPropagation(); mdOpenHarmonize('${invEsc(m.id)}')" title="${typeof t === 'function' ? t('mat.mergeTitle') : 'Mit anderem Artikel zusammenführen'}" aria-label="${typeof t === 'function' ? t('mat.mergeTitle') : 'Artikel zusammenführen'}" class="shrink-0 min-h-[36px] sm:min-h-0 px-3 py-1.5 sm:px-2.5 sm:py-1 rounded-xl border border-border bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-xs font-semibold transition">⇄</button>`
       : '';
     const invOpenIc = !isRec && it && typeof invCountFindOpen === 'function' ? invCountFindOpen(it.foodId) : null;
     const invCountBtn = !isRec && typeof invCountStart === 'function' && (it || m.id)
-      ? `<button type="button" onclick="event.stopPropagation(); invCountStart('${invEsc(it ? it.foodId : '')}', { materialId: '${invEsc(m.id || '')}' })" title="${invOpenIc ? (typeof t === 'function' ? t('mat.resumeCountTitle', { doc: invEsc(invOpenIc.docNo) }) : `Offene Inventur fortsetzen (${invEsc(invOpenIc.docNo)})`) : (typeof t === 'function' ? t('mat.startCountTitle') : 'Inventur starten')}" aria-label="${typeof t === 'function' ? t('mat.startCountTitle') : 'Inventur starten'}" class="shrink-0 px-2.5 py-1 rounded-xl border text-xs font-semibold transition ${invOpenIc ? 'border-cyan-500/40 text-cyan-300 bg-cyan-500/15 hover:bg-cyan-500/25' : 'border-sky-500/35 text-sky-300 bg-sky-500/10 hover:bg-sky-500/20'}">Inv</button>`
+      ? `<button type="button" onclick="event.stopPropagation(); invCountStart('${invEsc(it ? it.foodId : '')}', { materialId: '${invEsc(m.id || '')}' })" title="${invOpenIc ? (typeof t === 'function' ? t('mat.resumeCountTitle', { doc: invEsc(invOpenIc.docNo) }) : `Offene Inventur fortsetzen (${invEsc(invOpenIc.docNo)})`) : (typeof t === 'function' ? t('mat.startCountTitle') : 'Inventur starten')}" aria-label="${typeof t === 'function' ? t('mat.startCountTitle') : 'Inventur starten'}" class="shrink-0 min-h-[36px] sm:min-h-0 px-3 py-1.5 sm:px-2.5 sm:py-1 rounded-xl border text-xs font-semibold transition ${invOpenIc ? 'border-cyan-500/40 text-cyan-300 bg-cyan-500/15 hover:bg-cyan-500/25' : 'border-sky-500/35 text-sky-300 bg-sky-500/10 hover:bg-sky-500/20'}">Inv</button>`
       : '';
     const openBtn = openAction
-      ? `<button type="button" onclick="event.stopPropagation(); ${openAction}" class="shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/35 text-cyan-300 text-xs font-semibold transition"><span>${isRec ? (typeof t === 'function' ? t('mat.openRecipe') : 'Rezept öffnen') : (it ? (typeof t === 'function' ? t('mat.openItem') : 'Artikel öffnen') : (typeof t === 'function' ? t('mat.openMaster') : 'Stammsatz'))}</span>${typeof uiIcon === 'function' ? uiIcon('external', 'w-3 h-3') : ''}</button>`
+      ? `<button type="button" onclick="event.stopPropagation(); ${openAction}" class="shrink-0 inline-flex items-center gap-1 min-h-[36px] sm:min-h-0 px-3 py-1.5 sm:px-2.5 sm:py-1 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/35 text-cyan-300 text-xs font-semibold transition"><span>${isRec ? (typeof t === 'function' ? t('mat.openRecipe') : 'Rezept öffnen') : (it ? (typeof t === 'function' ? t('mat.openItem') : 'Artikel öffnen') : (typeof t === 'function' ? t('mat.openMaster') : 'Stammsatz'))}</span>${typeof uiIcon === 'function' ? uiIcon('external', 'w-3 h-3') : ''}</button>`
       : '';
 
     const stockText = isRec
       ? (Number(m.stockQuantity) > 0 ? `${Number(m.stockQuantity).toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'), { maximumFractionDigits: 2 })} Port.` : (typeof t === 'function' ? t('mat.noStock') : 'kein Vorrat'))
       : (stock > 0 ? (isPharm && typeof phFmtQty === 'function' ? phFmtQty(stock, it.unit) : invFmtStock(it)) : (typeof t === 'function' ? t('mat.empty') : 'Leer'));
     const stockBadge = isRec
-      ? `<span class="px-1.5 py-0.5 rounded-md border ${Number(m.stockQuantity) > 0 ? 'bg-cyan-500/15 border-cyan-500/35 text-cyan-300 font-semibold' : 'bg-zinc-900 border-border text-zinc-500'} text-[10px] whitespace-nowrap">${stockText}</span>`
+      ? `<span class="px-2 py-0.5 rounded-md border ${Number(m.stockQuantity) > 0 ? 'bg-cyan-500/15 border-cyan-500/35 text-cyan-300 font-semibold' : 'bg-zinc-900 border-border text-zinc-500'} text-[11px] whitespace-nowrap">${stockText}</span>`
       : (stock > 0
-        ? `<span class="px-1.5 py-0.5 rounded-md bg-cyan-500/15 border border-cyan-500/35 text-cyan-300 text-[10px] font-semibold whitespace-nowrap">${stockText}</span>`
-        : `<span class="px-1.5 py-0.5 rounded-md bg-zinc-900 border border-border text-zinc-400 text-[10px] whitespace-nowrap">${typeof t === 'function' ? t('mat.empty') : 'Leer'}</span>`);
-    const valBadge = !isRec && it && Number(it.totalValue) > 0
-      ? `<span class="px-1.5 py-0.5 rounded-md bg-zinc-900 border border-border text-zinc-200 text-[10px] font-semibold whitespace-nowrap">${invEur(it.totalValue)}</span>`
+        ? `<span class="px-2 py-0.5 rounded-md bg-cyan-500/15 border border-cyan-500/35 text-cyan-300 text-[11px] font-semibold whitespace-nowrap">${stockText}</span>`
+        : `<span class="px-2 py-0.5 rounded-md bg-zinc-900 border border-border text-zinc-400 text-[11px] whitespace-nowrap">${typeof t === 'function' ? t('mat.empty') : 'Leer'}</span>`);
+    const totalValNum = !isRec && it ? Number(it.totalValue) || 0 : 0;
+    const valBadge = totalValNum > 0
+      ? `<span class="px-1.5 py-0.5 rounded-md bg-zinc-900 border border-border text-zinc-200 text-[10px] font-semibold tabular-nums whitespace-nowrap">${invEur(totalValNum)}</span>`
       : '';
+    const mobileRightVal = isRec
+      ? (recCostRight || '')
+      : (totalValNum > 0
+        ? `<span class="text-sm font-semibold tabular-nums text-white whitespace-nowrap">${invEur(totalValNum)}</span>`
+        : priceRightHtml);
+    const deskTotalCol = isRec
+      ? (recCostRaw ? `<span class="tabular-nums font-semibold text-cyan-300">${recCostRaw}</span>` : '<span class="text-slate-500">–</span>')
+      : (totalValNum > 0
+        ? `<span class="tabular-nums font-semibold text-white">${invEur(totalValNum)}</span>`
+        : '<span class="text-slate-500">–</span>');
 
     const hasMacros = matHasMacros(m);
     const phSub = isPharm && typeof phRowSublineHtml === 'function' ? phRowSublineHtml(it) : '';
@@ -1729,10 +1755,8 @@ function matDirRowsHtml() {
       : (hasMacros
         ? `${Math.round(x.kcal)} kcal · P ${x.protein} · KH ${x.carbs} · F ${x.fat}`
         : (phSub || (m.nonFood ? 'Non-Food' : `<span class="text-cyan-400/90">${typeof t === 'function' ? t('mat.noNutr') : 'keine Nährwerte'}</span>`)));
-    const artNoBadge = matFormatArticleNo(m) !== '–' ? `<span class="font-mono text-zinc-500">${invEsc(matFormatArticleNo(m))}</span> · ` : '';
-    const summarySubline = isRec
-      ? `${artNoBadge}${stockText} · ${typeof t === 'function' ? t('mat.ingCount', { n: matBomOf(m.id).length }) : `${matBomOf(m.id).length} Zutaten`}${hasMacros ? ` · ${Math.round(x.kcal)} kcal` : ''}`
-      : `${artNoBadge}<span class="${stock > 0 ? (low ? 'text-cyan-300 font-medium' : 'text-zinc-300') : 'text-zinc-500'}">${invEsc(stockText)}</span> · ${shortMacroTxt}`;
+    const artNoStr = matFormatArticleNo(m);
+    const artNoBadge = artNoStr !== '–' ? `<span class="font-mono text-slate-400">${invEsc(artNoStr)}</span> · ` : '';
 
     const fullNutrLine = isRec
       ? `${recInfo ? recInfo + ' · ' : ''}${hasMacros ? `${Math.round(x.kcal)} kcal · P ${x.protein} g · KH ${x.carbs} g · F ${x.fat} g` : `<span class="text-cyan-400">${typeof t === 'function' ? t('mat.noNutr') : 'keine Nährwerte'}</span>`}`
@@ -1764,34 +1788,70 @@ function matDirRowsHtml() {
         ? 'border-amber-500/40'
         : (low && stock > 0 ? 'border-cyan-500/35' : 'border-border'));
 
-    return `
-      <details ontoggle="matDirOnToggle('${invEsc(rowKey)}', this.open)" class="group rounded-2xl bg-zinc-900/90 border ${borderCls} overflow-hidden transition"${isExpanded ? ' open' : ''}>
-        <summary class="cursor-pointer list-none [&::-webkit-details-marker]:hidden px-3 py-2 flex items-center justify-between gap-2 hover:bg-cardHover/50 transition select-none">
-          <div class="min-w-0 flex-1">
-            <div class="flex items-center gap-1.5 min-w-0 flex-wrap">
-              ${isRec ? `<span class="shrink-0 px-1.5 py-0.5 rounded-md bg-cyan-500/15 border border-cyan-500/35 text-cyan-300 text-[10px] font-semibold">${typeof t === 'function' ? t('mat.badgeRecipe') : 'Rezept'}</span>` : ''}
-              <span class="text-xs font-semibold text-white truncate">${invEsc(m.name)}</span>
-              ${matSyncBadgeHtml(m)}
-              ${isPharm && phBadges ? `<span class="inline-flex items-center gap-1 flex-wrap">${phBadges}</span>` : ''}
-            </div>
-            <div class="text-[11px] text-zinc-400 truncate mt-0.5">${summarySubline}</div>
-          </div>
-          <div class="flex items-center gap-1.5 shrink-0">
-            ${phQuickBtn || (isRec ? recCostRight : priceRightHtml)}
-            <span class="text-zinc-500 transition-transform duration-150 group-open:rotate-90">${typeof uiIcon === 'function' ? uiIcon('chevron', 'w-3.5 h-3.5') : '›'}</span>
-          </div>
-        </summary>
-        <div class="px-3 pb-2.5 pt-2 border-t border-border/60 space-y-2">
+    const statusHeadBadge = isRec
+      ? `<span class="shrink-0 px-2 py-0.5 rounded-md bg-cyan-500/15 border border-cyan-500/35 text-cyan-300 text-[11px] font-semibold">${typeof t === 'function' ? t('mat.badgeRecipe') : 'Rezept'}</span>`
+      : (isPharm && phBadges
+        ? `<span class="inline-flex items-center gap-1 flex-wrap">${phBadges}</span>`
+        : (expSt.status === 'expired'
+          ? `<span class="shrink-0 px-2 py-0.5 rounded-md bg-rose-500/15 border border-rose-500/35 text-rose-300 text-[11px] font-semibold">Abgelaufen</span>`
+          : (low && stock > 0
+            ? `<span class="shrink-0 px-2 py-0.5 rounded-md bg-amber-500/15 border border-amber-500/35 text-amber-300 text-[11px] font-semibold">Niedrig</span>`
+            : `<span class="shrink-0 px-2 py-0.5 rounded-md bg-zinc-800/80 border border-border text-slate-300 text-[11px] font-medium truncate max-w-[160px]">${invEsc(catLabel)}</span>`)));
+
+    const mobileFooterParts = [
+      artNoStr !== '–' ? `<span class="font-mono">${invEsc(artNoStr)}</span>` : '',
+      `<span class="${stock > 0 ? (low ? 'text-cyan-300 font-medium' : 'text-slate-300') : 'text-slate-500'}">${invEsc(stockText)}</span>`,
+      !isRec && totalValNum > 0 && it && Number(it.avgPricePer100g) > 0 ? `Ø ${invEur(it.avgPricePer100g * 10)}/${kgUnit}` : '',
+      isRec ? `${matBomOf(m.id).length} Zutaten` : ''
+    ].filter(Boolean).join(' · ');
+
+    const detailBody = `
+        <div class="px-3.5 sm:px-4 pb-3 pt-2.5 border-t border-white/[0.06] space-y-2.5">
           <div class="flex items-center gap-1.5 flex-wrap">${metaBadges}</div>
-          <div class="text-[11px] text-zinc-300 leading-relaxed">${fullNutrLine}</div>
-          ${bar > 0 ? `<div class="h-1 rounded-full bg-zinc-800 overflow-hidden"><div class="h-full rounded-full ${low ? 'bg-cyan-400' : 'bg-cyan-400/80'}" style="width:${bar}%"></div></div>` : ''}
+          <div class="text-xs text-zinc-300 leading-relaxed">${fullNutrLine}</div>
+          ${bar > 0 ? `<div class="h-1.5 rounded-full bg-zinc-800 overflow-hidden"><div class="h-full rounded-full ${low ? 'bg-cyan-400' : 'bg-cyan-400/80'}" style="width:${bar}%"></div></div>` : ''}
           <div class="pt-0.5 flex items-center justify-between gap-2 flex-wrap">
             ${openBtn || '<span></span>'}
             <div class="flex items-center gap-1.5 flex-wrap">
               ${invCountBtn}${toRecBtn}${mergeBtn}${eanBtn}
             </div>
           </div>
-        </div>
+        </div>`;
+
+    return `
+      <details ontoggle="matDirOnToggle('${invEsc(rowKey)}', this.open)" class="group rounded-xl lg:rounded-none bg-zinc-900/90 lg:bg-transparent border ${borderCls} lg:border-0 lg:border-b lg:border-white/[0.06] overflow-hidden transition"${isExpanded ? ' open' : ''}>
+        <summary class="cursor-pointer list-none [&::-webkit-details-marker]:hidden select-none">
+          <!-- Mobile Card-View (< lg) -->
+          <div class="block lg:hidden p-3.5 sm:p-4 space-y-2.5 hover:bg-white/[0.03] transition-colors">
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-1.5 min-w-0 flex-wrap">
+                ${statusHeadBadge}
+                ${matSyncBadgeHtml(m)}
+              </div>
+              <div class="flex items-center gap-1.5 shrink-0">
+                ${phQuickBtn || mobileRightVal}
+                <span class="text-slate-500 transition-transform duration-150 group-open:rotate-90">${typeof uiIcon === 'function' ? uiIcon('chevron', 'w-4 h-4') : '›'}</span>
+              </div>
+            </div>
+            <div class="text-[15px] font-semibold text-white leading-snug break-words line-clamp-2">${invEsc(m.name)}</div>
+            <div class="text-xs text-slate-400 leading-snug">${mobileFooterParts || shortMacroTxt}</div>
+          </div>
+          <!-- Desktop Data-Table Row (>= lg) -->
+          <div class="hidden lg:grid grid-cols-[minmax(0,1fr)_140px_120px_120px_120px_28px] gap-4 items-center px-4 py-3 hover:bg-white/[0.04] transition-colors">
+            <div class="min-w-0 flex items-center gap-2">
+              ${isRec ? `<span class="shrink-0 px-1.5 py-0.5 rounded-md bg-cyan-500/15 border border-cyan-500/35 text-cyan-300 text-[10px] font-semibold">${typeof t === 'function' ? t('mat.badgeRecipe') : 'Rezept'}</span>` : ''}
+              <span class="text-sm font-medium text-white truncate" title="${invEsc(m.name)}">${invEsc(m.name)}</span>
+              ${matSyncBadgeHtml(m)}
+              ${isPharm && phBadges ? `<span class="inline-flex items-center gap-1 shrink-0">${phBadges}</span>` : ''}
+            </div>
+            <div class="text-xs text-slate-400 truncate" title="${invEsc(catLabel)}">${invEsc(catLabel)}</div>
+            <div class="text-right text-sm tabular-nums ${stock > 0 ? (low ? 'text-cyan-300 font-semibold' : 'text-zinc-200') : 'text-slate-500'}">${invEsc(stockText)}</div>
+            <div class="text-right text-sm">${isRec ? '<span class="text-slate-500">–</span>' : priceColHtml}</div>
+            <div class="text-right text-sm">${phQuickBtn || deskTotalCol}</div>
+            <div class="flex justify-end text-slate-500 transition-transform duration-150 group-open:rotate-90">${typeof uiIcon === 'function' ? uiIcon('chevron', 'w-4 h-4') : '›'}</div>
+          </div>
+        </summary>
+        ${detailBody}
       </details>`;
   }).join('');
 }
@@ -1844,7 +1904,7 @@ function matRenderDirectory() {
   const archivedCnt = invList.filter(it => it && it.archived === true && it.is_deleted !== true).length;
   const trashCnt = invList.filter(it => it && it.is_deleted === true).length;
   const phStats = typeof phPharmacyStats === 'function' ? phPharmacyStats() : { meds: 0, supps: 0, alerts: 0 };
-  const chip = (id, label, accent = '') => `<button type="button" onclick="matDirSetFilter('${id}')" class="px-3 py-1.5 rounded-xl border text-xs font-semibold whitespace-nowrap transition ${matDirFilter === id ? (accent === 'danger' ? 'bg-rose-500 text-white border-rose-500' : (accent === 'pharmacy' ? 'bg-violet-500 text-zinc-950 border-violet-500' : 'bg-cyan-500 text-zinc-950 border-cyan-500')) : 'bg-card text-zinc-300 border-border hover:text-white'}">${label}</button>`;
+  const chip = (id, label, accent = '') => `<button type="button" onclick="matDirSetFilter('${id}')" class="shrink-0 min-h-[42px] sm:min-h-[36px] px-4 py-2.5 sm:px-3 sm:py-1.5 rounded-xl border text-xs font-semibold whitespace-nowrap transition ${matDirFilter === id ? (accent === 'danger' ? 'bg-rose-500 text-white border-rose-500' : (accent === 'pharmacy' ? 'bg-violet-500 text-zinc-950 border-violet-500' : 'bg-cyan-500 text-zinc-950 border-cyan-500')) : 'bg-card text-zinc-300 border-border hover:text-white'}">${label}</button>`;
   const tools = [
     typeof invRenderOverview === 'function' ? invRenderOverview() : '',
     unv ? `<button type="button" onclick="invOpenBackfill()" class="w-full py-2.5 px-3 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/35 text-cyan-300 text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition">${uiIcon('euro')}<span>${typeof t === 'function' ? t('mat.btnValueUnvalued', { n: unv }) : `${unv} unbewertete Artikel bewerten`}</span></button>` : '',
@@ -1863,36 +1923,46 @@ function matRenderDirectory() {
   const suppBase = typeof t === 'function' ? t('mat.fltSupps') : 'Supplements';
   const suppLabel = phStats.supps > 0 ? `${suppBase} (${phStats.supps})` : suppBase;
   return `
-    <div class="space-y-2.5">
-      <div class="flex items-center gap-1.5">
-        <div class="relative flex-1 min-w-0">
-          <span class="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400 pointer-events-none">${typeof uiIcon === 'function' ? uiIcon('search', 'w-4 h-4') : ''}</span>
+    <div class="space-y-3">
+      <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 w-full">
+        <div class="relative flex-1 w-full min-w-0">
+          <span class="absolute left-3.5 top-1/2 -translate-y-1/2 text-zinc-400 pointer-events-none">${typeof uiIcon === 'function' ? uiIcon('search', 'w-4 h-4') : ''}</span>
           <input id="matDirSearchInput" type="text" inputmode="search" autocomplete="off" value="${invEsc(matDirQ)}" oninput="matDirSetQ(this.value)" placeholder="${typeof t === 'function' ? t('mat.searchPh') : 'Art.-Nr., Artikel, Wirkstoff, EAN oder Kategorie suchen'}"
-            class="w-full bg-card border border-border rounded-2xl pl-9 pr-8 py-2 text-xs sm:text-sm text-white placeholder:text-zinc-500 outline-none focus:border-cyan-500" />
+            class="w-full min-h-[42px] bg-card border border-border rounded-xl pl-10 pr-9 py-2.5 text-sm text-white placeholder:text-zinc-500 outline-none focus:border-cyan-500" />
           <button id="matDirClearBtn" type="button" onclick="matDirQ=''; const i=document.getElementById('matDirSearchInput'); if(i){i.value='';i.focus();} matDirRefresh()" aria-label="${typeof t === 'function' ? t('mat.clearSearchAria') : 'Suche leeren'}"
-            class="${String(matDirQ || '').trim() ? '' : 'hidden '}absolute right-2 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full bg-zinc-800 hover:bg-zinc-700 text-zinc-300 hover:text-white text-xs flex items-center justify-center transition">✕</button>
+            class="${String(matDirQ || '').trim() ? '' : 'hidden '}absolute right-2.5 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full bg-zinc-800 hover:bg-zinc-700 text-zinc-300 hover:text-white text-xs flex items-center justify-center transition">✕</button>
         </div>
-        ${typeof openBarcodeModal === 'function' ? `<button type="button" onclick="openBarcodeModal('material_jump')" title="Barcode scannen &amp; direkt öffnen" aria-label="Barcode scannen"
-          class="shrink-0 px-2.5 py-2 rounded-2xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/35 text-cyan-300 text-xs font-semibold flex items-center justify-center gap-1 transition">${uiIcon('barcode', 'w-4 h-4')}</button>` : ''}
-        ${tools.length ? `<button type="button" onclick="matToolsOpen = !matToolsOpen; render()" aria-expanded="${matToolsOpen}" title="${typeof t === 'function' ? t('mat.toolsTitle') : 'Kategorien &amp; Werkzeuge'}"
-          class="shrink-0 px-2.5 py-2 rounded-2xl border text-xs font-semibold flex items-center justify-center transition ${matToolsOpen ? 'bg-cyan-500/15 border-cyan-500/40 text-cyan-300' : 'bg-card border-border text-zinc-300 hover:text-white'}">${uiIcon('wrench', 'w-4 h-4')}</button>` : ''}
+        <div class="flex items-center gap-2 shrink-0">
+          <select id="matDirSortSelect" onchange="matDirSetSort(this.value)" aria-label="Sortierung"
+            class="flex-1 sm:flex-none min-h-[42px] bg-card border border-border rounded-xl px-3 py-2 text-xs font-medium text-zinc-300 outline-none focus:border-cyan-500">
+            <option value="name" ${matDirSort === 'name' ? 'selected' : ''}>Name A–Z</option>
+            <option value="article_asc" ${matDirSort === 'article_asc' ? 'selected' : ''}>Art.-Nr. ↑</option>
+            <option value="article_desc" ${matDirSort === 'article_desc' ? 'selected' : ''}>Art.-Nr. ↓</option>
+          </select>
+          ${typeof openBarcodeModal === 'function' ? `<button type="button" onclick="openBarcodeModal('material_jump')" title="Barcode scannen &amp; direkt öffnen" aria-label="Barcode scannen"
+            class="shrink-0 min-h-[42px] min-w-[42px] px-3 py-2 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/35 text-cyan-300 text-xs font-semibold flex items-center justify-center gap-1 transition">${uiIcon('barcode', 'w-4 h-4')}</button>` : ''}
+          ${tools.length ? `<button type="button" onclick="matToolsOpen = !matToolsOpen; render()" aria-expanded="${matToolsOpen}" title="${typeof t === 'function' ? t('mat.toolsTitle') : 'Kategorien &amp; Werkzeuge'}"
+            class="shrink-0 min-h-[42px] min-w-[42px] px-3 py-2 rounded-xl border text-xs font-semibold flex items-center justify-center transition ${matToolsOpen ? 'bg-cyan-500/15 border-cyan-500/40 text-cyan-300' : 'bg-card border-border text-zinc-300 hover:text-white'}">${uiIcon('wrench', 'w-4 h-4')}</button>` : ''}
+        </div>
       </div>
-      <div class="flex gap-1.5 overflow-x-auto pb-0.5 no-scrollbar">
+      <div class="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1 -mx-1 px-1 flex-nowrap">
         ${chip('all', typeof t === 'function' ? t('mat.fltAll') : 'Vorrat')}${chip('food', typeof t === 'function' ? t('mat.fltFood') : 'Lebensmittel')}${chip('supplement', suppLabel)}${chip('pharmacy', phLabel, 'pharmacy')}${chip('stock', typeof t === 'function' ? t('mat.fltStock') : 'Mit Bestand')}${chip('low', typeof t === 'function' ? t('mat.fltLow') : 'Niedrig')}${chip('noprice', typeof t === 'function' ? t('mat.fltNoPrice') : 'Ohne Preis')}${chip('recipe', typeof t === 'function' ? t('mat.fltRecipe') : 'Rezepte')}${chip('nonutr', typeof t === 'function' ? t('mat.fltNoNutr') : 'Ohne Nährwerte')}${chip('nobarcode', typeof t === 'function' ? t('mat.fltNoBarcode') : 'Ohne Barcode')}${chip('archived', archivedCnt ? `${typeof t === 'function' ? t('mat.fltArchived') : 'Archiv'} (${archivedCnt})` : (typeof t === 'function' ? t('mat.fltArchived') : 'Archiv'))}${chip('trash', trashCnt ? `${typeof t === 'function' ? t('mat.btnTrash') : 'Papierkorb'} (${trashCnt})` : (typeof t === 'function' ? t('mat.btnTrash') : 'Papierkorb'), 'danger')}
       </div>
       ${typeof phDirectoryHeaderHtml === 'function' ? phDirectoryHeaderHtml(matDirFilter) : ''}
-      ${matToolsOpen && tools.length ? `<div class="rounded-2xl bg-card border border-border p-3 space-y-2">${tools.join('')}</div>` : ''}
-      ${matDirFilter === 'noprice' && typeof matPriceBatchOpen === 'function' ? `<button type="button" onclick="matPriceBatchOpen()" class="w-full py-2.5 px-3 rounded-2xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/35 text-cyan-300 text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition">${uiIcon('euro', 'w-4 h-4')}<span>${typeof t === 'function' ? t('mat.btnMassValuation') : 'KI-Preisermittlung &amp; Plausibilität (Massenfunktion)'}</span></button>` : ''}
-      <div class="flex items-center justify-between gap-2 px-1">
-        <div id="matDirCount" class="text-[11px] text-zinc-400 min-w-0 truncate">${matDirCountText()}</div>
-        <select id="matDirSortSelect" onchange="matDirSetSort(this.value)" aria-label="Sortierung"
-          class="shrink-0 bg-card border border-border rounded-xl px-2 py-1 text-[11px] text-zinc-300 outline-none focus:border-cyan-500">
-          <option value="name" ${matDirSort === 'name' ? 'selected' : ''}>Name A–Z</option>
-          <option value="article_asc" ${matDirSort === 'article_asc' ? 'selected' : ''}>Art.-Nr. ↑</option>
-          <option value="article_desc" ${matDirSort === 'article_desc' ? 'selected' : ''}>Art.-Nr. ↓</option>
-        </select>
+      ${matToolsOpen && tools.length ? `<div class="rounded-xl bg-card border border-border p-3.5 sm:p-4 space-y-2.5">${tools.join('')}</div>` : ''}
+      ${matDirFilter === 'noprice' && typeof matPriceBatchOpen === 'function' ? `<button type="button" onclick="matPriceBatchOpen()" class="w-full min-h-[42px] py-2.5 px-4 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/35 text-cyan-300 text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition">${uiIcon('euro', 'w-4 h-4')}<span>${typeof t === 'function' ? t('mat.btnMassValuation') : 'KI-Preisermittlung &amp; Plausibilität (Massenfunktion)'}</span></button>` : ''}
+      <div id="matDirCount" class="text-xs text-slate-400 px-1">${matDirCountText()}</div>
+      <div class="w-full lg:rounded-xl lg:bg-zinc-900/60 lg:border lg:border-border lg:overflow-hidden">
+        <div class="hidden lg:grid grid-cols-[minmax(0,1fr)_140px_120px_120px_120px_28px] gap-4 items-center text-xs uppercase tracking-wider text-slate-400 border-b border-white/10 py-2.5 px-4 bg-white/[0.02]">
+          <div>Artikel / Material</div>
+          <div>Kategorie</div>
+          <div class="text-right">Bestand</div>
+          <div class="text-right">Ø-Preis</div>
+          <div class="text-right">Gesamtwert</div>
+          <div></div>
+        </div>
+        <div id="matDirList" class="space-y-2.5 lg:space-y-0">${matDirRowsHtml()}</div>
       </div>
-      <div id="matDirList" class="space-y-1.5">${matDirRowsHtml()}</div>
     </div>`;
 }
 

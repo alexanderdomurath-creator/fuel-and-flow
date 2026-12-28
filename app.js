@@ -1304,7 +1304,7 @@ function generateAppIconDataUrl(size) {
   return canvas.toDataURL('image/png');
 }
 
-const APP_VERSION = 'v20261228-622';
+const APP_VERSION = 'v20261228-623';
 let appVersionStatus = 'checking'; // 'checking' | 'current' | 'outdated' | 'offline'
 let appRemoteVersion = '';
 let appVersionLastCheckMs = 0;
@@ -20857,8 +20857,8 @@ function openShoppingListModal() {
 
   overlay.innerHTML = `
     <!-- Vollbild-Header -->
-    <header class="shrink-0 bg-bg/95 backdrop-blur-md border-b border-border px-4 py-3">
-      <div class="max-w-3xl mx-auto flex items-center justify-between gap-2">
+    <header class="shrink-0 bg-bg/95 backdrop-blur-md border-b border-border py-3">
+      <div class="w-full max-w-[1600px] mx-auto px-3 sm:px-5 lg:px-8 flex items-center justify-between gap-2">
         <div class="min-w-0">
           <h3 class="text-base font-semibold text-white inline-flex items-center gap-2">${uiIcon('cart', 'w-4 h-4 text-cyan-400')}<span>Einkaufsliste</span></h3>
           <p class="text-[11px] text-zinc-400">${openItems.length} offen · ${doneItems.length} erledigt</p>
@@ -20889,8 +20889,8 @@ function openShoppingListModal() {
     </header>
 
     <!-- Hauptbereich: Einkaufsliste über den gesamten Bildschirm -->
-    <div class="flex-1 overflow-y-auto px-4 py-3">
-      <div class="max-w-3xl mx-auto space-y-2">
+    <div class="flex-1 overflow-y-auto py-3">
+      <div class="w-full max-w-[1600px] mx-auto px-3 sm:px-5 lg:px-8 space-y-2.5">
         ${shoppingImportDrawerOpen ? `
           <div class="rounded-2xl bg-card border border-cyan-500/30 p-3.5 space-y-2.5 mb-3">
             <div class="flex items-center justify-between gap-2">
@@ -21067,8 +21067,8 @@ function openShoppingListModal() {
     </div>
 
     <!-- Unten angedockte Eingabe- & Aktionsleiste -->
-    <footer class="shrink-0 bg-bg/95 backdrop-blur-md border-t border-border px-4 py-3">
-      <div class="max-w-3xl mx-auto space-y-2">
+    <footer class="shrink-0 bg-bg/95 backdrop-blur-md border-t border-border py-3">
+      <div class="w-full max-w-[1600px] mx-auto px-3 sm:px-5 lg:px-8 space-y-2">
         <div id="shopping-suggestions" class="flex flex-wrap gap-1.5"></div>
         <form onsubmit="addManualShoppingItem(event)" class="flex gap-2 min-w-0">
           <input id="shopping-manual-input" type="search" name="ff_shopping_lookup" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" enterkeyhint="done" placeholder="Artikel eingeben (z. B. Hafermilch, Eier, Skyr…)"

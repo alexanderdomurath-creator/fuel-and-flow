@@ -2338,17 +2338,17 @@ function invRenderReport() {
   const maxBar = Math.max(1e-9, ...buckets.map(b => Math.max(b.inn, b.out, b.waste)));
   const bars = buckets.map(b => `
     <div class="flex-1 min-w-0 text-center">
-      <div class="h-24 flex items-end justify-center gap-px">
+      <div class="h-32 sm:h-40 flex items-end justify-center gap-0.5 sm:gap-1">
         <div class="w-1/3 rounded-t bg-sky-400/80" style="height:${Math.max(b.inn > 0 ? 3 : 0, (b.inn / maxBar) * 100)}%" title="Zugang ${invRepFmt(b.inn, mode)}"></div>
         <div class="w-1/3 rounded-t bg-cyan-400/80" style="height:${Math.max(b.out > 0 ? 3 : 0, (b.out / maxBar) * 100)}%" title="Verbrauch ${invRepFmt(b.out, mode)}"></div>
         <div class="w-1/3 rounded-t bg-rose-400/80" style="height:${Math.max(b.waste > 0 ? 3 : 0, (b.waste / maxBar) * 100)}%" title="Verderb ${invRepFmt(b.waste, mode)}"></div>
       </div>
-      <div class="text-[8px] text-zinc-500 mt-0.5 truncate">${b.label}</div>
+      <div class="text-[10px] sm:text-xs text-slate-400 mt-1 truncate">${b.label}</div>
     </div>`).join('');
   const lo = Math.min(...levels), hi = Math.max(...levels);
   const span = hi - lo || 1;
   const pts = levels.map((v, i) => `${(i / (levels.length - 1)) * 196 + 2},${36 - ((v - lo) / span) * 30}`).join(' ');
-  const levelSvg = `<svg viewBox="0 0 200 40" class="w-full h-12" preserveAspectRatio="none" aria-hidden="true"><polyline points="${pts}" fill="none" stroke="#38bdf8" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"/></svg>`;
+  const levelSvg = `<svg viewBox="0 0 200 40" class="w-full h-24 sm:h-28" preserveAspectRatio="none" aria-hidden="true"><polyline points="${pts}" fill="none" stroke="#38bdf8" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"/></svg>`;
 
   // Kritische Bestände (unter Mindestbestand oder Reichweite <= 7 Tage)
   const since30 = invDaysAgoStr(30);
@@ -2371,64 +2371,106 @@ function invRenderReport() {
 
   const nameOf = k => (state.inventory[k] && state.inventory[k].name) || k;
   const linkRow = (k, right, sub = '') => `
-    <button type="button" onclick="invOpenItem('${invEsc(k)}')" class="w-full flex items-center justify-between gap-2 py-1.5 border-t border-zinc-800 text-left text-[11px]">
-      <span class="min-w-0"><span class="block text-zinc-200 truncate">${invEsc(nameOf(k))}</span>${sub ? `<span class="block text-[10px] text-zinc-500">${sub}</span>` : ''}</span>
-      <span class="font-semibold text-white shrink-0">${right}</span>
+    <button type="button" onclick="invOpenItem('${invEsc(k)}')" class="w-full flex items-center justify-between gap-3 py-3 border-t border-white/[0.06] hover:bg-white/[0.03] px-1 -mx-1 rounded-lg text-left transition-colors">
+      <span class="min-w-0 flex-1"><span class="block text-[15px] sm:text-sm font-medium text-zinc-100 leading-snug break-words line-clamp-2 lg:truncate">${invEsc(nameOf(k))}</span>${sub ? `<span class="block text-xs text-slate-400 mt-0.5">${sub}</span>` : ''}</span>
+      <span class="text-sm font-semibold tabular-nums text-white shrink-0">${right}</span>
     </button>`;
   const topWaste = Object.entries(wasteByKey).sort((a, b) => b[1] - a[1]).slice(0, 5);
   const card = (title, inner, hint = '') => `
-    <section class="rounded-2xl bg-card border border-border p-3 space-y-2">
-      <div class="flex items-baseline justify-between gap-2"><div class="text-xs font-semibold text-white">${title}</div>${hint ? `<div class="text-[10px] text-zinc-500">${hint}</div>` : ''}</div>
+    <section class="rounded-xl bg-card border border-border p-4 w-full space-y-3">
+      <div class="flex items-baseline justify-between gap-2"><div class="text-sm font-semibold text-white">${title}</div>${hint ? `<div class="text-xs text-slate-400 shrink-0">${hint}</div>` : ''}</div>
       ${inner}
     </section>`;
-  const seg = (field, cur, id, label) => `<button type="button" onclick="invRepSet('${field}', '${id}')" class="flex-1 py-1 rounded-lg text-[11px] font-semibold transition ${cur === id ? 'bg-zinc-700 text-white' : 'text-zinc-400 hover:text-white'}">${label}</button>`;
+  const seg = (field, cur, id, label) => `<button type="button" onclick="invRepSet('${field}', '${id}')" class="flex-1 min-h-[40px] px-3 py-2 rounded-lg text-xs font-semibold transition ${cur === id ? 'bg-zinc-700 text-white' : 'text-zinc-400 hover:text-white'}">${label}</button>`;
   const consumeAndWaste = tot.out + tot.waste;
   const wasteRate = consumeAndWaste > 0 ? Math.round((tot.waste / consumeAndWaste) * 100) : 0;
   const unvalued = items.filter(it => it.currentGrams > 0 && !(Number(it.totalValue) > 0)).length;
   const estimated = items.filter(it => invIsEstimated(it)).length;
   const perLabel = gran === 'month' ? (typeof t === 'function' ? t('lg.rep12Months') : 'letzte 12 Monate') : (typeof t === 'function' ? t('lg.rep12Weeks') : 'letzte 12 Wochen');
 
-  // ---- Eine Reporting-Seite, drei Ansichten: Verbrauch · Bestand · Zu-/Abgänge ----
+  // ---- Eine Reporting-Seite, vier Ansichten: Verbrauch · Bestand · Zu-/Abgänge · Rezepte ----
   const mr = typeof matRepSections === 'function' ? matRepSections(card, periodStart, perLabel) : null;
   const view = ['use', 'stock', 'flow', 'recipes'].includes(invRepView) ? invRepView : 'use';
-  const viewBtn = (id, label, sub) => `<button type="button" onclick="invRepSetView('${id}')" class="flex-1 py-1.5 rounded-lg text-center transition ${view === id ? 'bg-cyan-500 text-zinc-950' : 'text-zinc-400 hover:text-white'}"><span class="block text-[11px] font-semibold">${label}</span><span class="block text-[9px] ${view === id ? 'text-zinc-800' : 'text-zinc-500'}">${sub}</span></button>`;
-  const unvaluedNote = (unvalued || estimated) ? `<p class="text-[10px] text-zinc-500">${unvalued ? `${unvalued} Artikel unbewertet` : ''}${unvalued && estimated ? ' · ' : ''}${estimated ? `${estimated} Artikel mit geschätztem Preis (werden beim nächsten Bon korrigiert)` : ''}.</p>` : '';
+  const viewBtn = (id, label, sub) => `<button type="button" onclick="invRepSetView('${id}')" class="shrink-0 flex-1 min-w-[88px] min-h-[42px] px-3 py-2 rounded-lg text-center transition ${view === id ? 'bg-cyan-500 text-zinc-950' : 'text-zinc-400 hover:text-white'}"><span class="block text-xs font-semibold whitespace-nowrap">${label}</span><span class="block text-[10px] whitespace-nowrap ${view === id ? 'text-zinc-800' : 'text-slate-400'}">${sub}</span></button>`;
+  const unvaluedNote = (unvalued || estimated) ? `<p class="text-xs text-slate-400">${unvalued ? `${unvalued} Artikel unbewertet` : ''}${unvalued && estimated ? ' · ' : ''}${estimated ? `${estimated} Artikel mit geschätztem Preis (werden beim nächsten Bon korrigiert)` : ''}.</p>` : '';
 
   const cardFlow = card(typeof t === 'function' ? t('lg.repFlowTitle') : 'Zugänge vs. Abgänge', `
-        <div class="flex gap-0.5">${bars}</div>
-        <div class="flex flex-wrap gap-x-3 gap-y-0.5 text-[10px] text-zinc-400"><span><span class="text-sky-400">■</span> ${typeof t === 'function' ? t('lg.repIn') : 'Zugang'} ${invRepFmt(tot.inn, mode)}</span><span><span class="text-cyan-400">■</span> ${typeof t === 'function' ? t('lg.repOut') : 'Verbrauch'} ${invRepFmt(tot.out, mode)}</span><span><span class="text-rose-400">■</span> ${typeof t === 'function' ? t('lg.repWaste') : 'Verderb'} ${invRepFmt(tot.waste, mode)}</span></div>
-        <div class="text-[10px] text-zinc-500">Inventur-Korrekturen ${tot.adjust >= 0 ? '+' : '−'}${invRepFmt(tot.adjust, mode)}${mode === 'value' ? ` · Neubewertungen ${tot.revalue >= 0 ? '+' : '−'}${invRepFmt(tot.revalue, mode)}` : ''} · Verderbquote ${wasteRate} %`, perLabel);
-  const cardWaste = card(typeof t === 'function' ? t('lg.repWasteTitle') : 'Verderb nach Artikel', topWaste.length ? topWaste.map(([k, v]) => linkRow(k, '−' + invEur(v))).join('') : `<p class="text-[11px] text-zinc-500">${typeof t === 'function' ? t('lg.repNoWaste') : 'Kein Verderb im Zeitraum.'}</p>`, perLabel);
+        <div class="flex gap-1">${bars}</div>
+        <div class="flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-300 tabular-nums"><span><span class="text-sky-400">■</span> ${typeof t === 'function' ? t('lg.repIn') : 'Zugang'} ${invRepFmt(tot.inn, mode)}</span><span><span class="text-cyan-400">■</span> ${typeof t === 'function' ? t('lg.repOut') : 'Verbrauch'} ${invRepFmt(tot.out, mode)}</span><span><span class="text-rose-400">■</span> ${typeof t === 'function' ? t('lg.repWaste') : 'Verderb'} ${invRepFmt(tot.waste, mode)}</span></div>
+        <div class="text-xs text-slate-400 tabular-nums">Inventur-Korrekturen ${tot.adjust >= 0 ? '+' : '−'}${invRepFmt(tot.adjust, mode)}${mode === 'value' ? ` · Neubewertungen ${tot.revalue >= 0 ? '+' : '−'}${invRepFmt(tot.revalue, mode)}` : ''} · Verderbquote ${wasteRate} %`, perLabel);
+  const cardWaste = card(typeof t === 'function' ? t('lg.repWasteTitle') : 'Verderb nach Artikel', topWaste.length ? topWaste.map(([k, v]) => linkRow(k, '−' + invEur(v))).join('') : `<p class="text-xs text-slate-400">${typeof t === 'function' ? t('lg.repNoWaste') : 'Kein Verderb im Zeitraum.'}</p>`, perLabel);
   const cardLevel = card(mode === 'qty' ? (typeof t === 'function' ? t('lg.repLevelQty') : 'Bestandsmenge im Verlauf') : (typeof t === 'function' ? t('lg.repLevelVal') : 'Lagerwert im Verlauf'), `
         ${levelSvg}
-        <div class="text-[11px] text-zinc-400">Aktuell <b class="text-white">${invRepFmt(nowTotal, mode)}</b> · Spanne ${invRepFmt(lo, mode)} – ${invRepFmt(hi, mode)}</div>
-        <div class="text-[10px] text-zinc-500">Aus den gebuchten Bewegungen rückgerechnet. Frühere manuelle Zugänge und Inventuren fehlen im Journal.</div>`, perLabel);
+        <div class="text-xs sm:text-sm text-slate-300 tabular-nums">Aktuell <b class="text-white">${invRepFmt(nowTotal, mode)}</b> · Spanne ${invRepFmt(lo, mode)} – ${invRepFmt(hi, mode)}</div>
+        <div class="text-xs text-slate-400">Aus den gebuchten Bewegungen rückgerechnet. Frühere manuelle Zugänge und Inventuren fehlen im Journal.</div>`, perLabel);
   const cardCritical = card(typeof t === 'function' ? t('lg.repCritTitle') : 'Kritische Bestände', critical.length ? `
         ${critical.slice(0, 8).map(c => linkRow(c.it.foodId, invFmtGrams(c.it.currentGrams, c.it.unit), c.why)).join('')}
-        <button type="button" onclick="invLowStockToShoppingList()" class="w-full inline-flex items-center justify-center gap-1.5 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-200 font-medium text-[11px] transition">${uiIcon('cart', 'w-3.5 h-3.5')}${typeof t === 'function' ? t('lg.repRestockBtn') : 'Nachkauf auf die Einkaufsliste'}</button>`
-        : `<p class="text-[11px] text-zinc-500">${typeof t === 'function' ? t('lg.repCritOk') : 'Alles im grünen Bereich. Für Warnungen bei den Artikeln einen Mindestbestand setzen.'}</p>`);
-  const cardIdle = card(typeof t === 'function' ? t('lg.repIdleTitle') : 'Ladenhüter', idle.length ? idle.map(it => linkRow(it.foodId, invEur(it.totalValue), lastConsume[it.foodId] ? `zuletzt verbraucht ${lastConsume[it.foodId].split('-').reverse().join('.')}` : (typeof t === 'function' ? t('lg.repNeverUsed') : 'nie verbraucht'))).join('') : `<p class="text-[11px] text-zinc-500">${typeof t === 'function' ? t('lg.repIdleOk') : 'Kein gebundenes Kapital ohne Verbrauch.'}</p>`, typeof t === 'function' ? t('lg.repIdleSub') : 'seit 30 Tagen unbewegt');
+        <button type="button" onclick="invLowStockToShoppingList()" class="w-full min-h-[42px] inline-flex items-center justify-center gap-1.5 py-2.5 px-4 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-200 font-semibold text-xs transition">${uiIcon('cart', 'w-4 h-4')}${typeof t === 'function' ? t('lg.repRestockBtn') : 'Nachkauf auf die Einkaufsliste'}</button>`
+        : `<p class="text-xs text-slate-400">${typeof t === 'function' ? t('lg.repCritOk') : 'Alles im grünen Bereich. Für Warnungen bei den Artikeln einen Mindestbestand setzen.'}</p>`);
+  const cardIdle = card(typeof t === 'function' ? t('lg.repIdleTitle') : 'Ladenhüter', idle.length ? idle.map(it => linkRow(it.foodId, invEur(it.totalValue), lastConsume[it.foodId] ? `zuletzt verbraucht ${lastConsume[it.foodId].split('-').reverse().join('.')}` : (typeof t === 'function' ? t('lg.repNeverUsed') : 'nie verbraucht'))).join('') : `<p class="text-xs text-slate-400">${typeof t === 'function' ? t('lg.repIdleOk') : 'Kein gebundenes Kapital ohne Verbrauch.'}</p>`, typeof t === 'function' ? t('lg.repIdleSub') : 'seit 30 Tagen unbewegt');
 
   const rorCard = typeof rorRenderCard === 'function' ? rorRenderCard() : '';
+  const kpiStrip = `
+    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 lg:gap-4">
+      <div class="rounded-xl bg-card border border-border p-4">
+        <div class="text-xs text-slate-400">Aktueller Lagerwert</div>
+        <div class="text-2xl font-bold tabular-nums text-white mt-1">${invRepFmt(nowTotal, mode)}</div>
+        <div class="text-xs text-slate-400 mt-1">${items.filter(it => Number(it.currentGrams) > 0).length} Artikel auf Lager</div>
+      </div>
+      <div class="rounded-xl bg-card border border-border p-4">
+        <div class="text-xs text-slate-400">Zugänge (${perLabel})</div>
+        <div class="text-2xl font-bold tabular-nums text-sky-300 mt-1">${invRepFmt(tot.inn, mode)}</div>
+        <div class="text-xs text-slate-400 mt-1">${mode === 'value' ? 'Einkäufe & Zugänge' : 'Menge gesamt'}</div>
+      </div>
+      <div class="rounded-xl bg-card border border-border p-4">
+        <div class="text-xs text-slate-400">Verbrauch (${perLabel})</div>
+        <div class="text-2xl font-bold tabular-nums text-cyan-300 mt-1">${invRepFmt(tot.out, mode)}</div>
+        <div class="text-xs text-slate-400 mt-1">Verderbquote ${wasteRate} %</div>
+      </div>
+      <div class="rounded-xl bg-card border border-border p-4">
+        <div class="text-xs text-slate-400">Kritische Bestände</div>
+        <div class="text-2xl font-bold tabular-nums ${critical.length ? 'text-amber-300' : 'text-emerald-300'} mt-1">${critical.length}</div>
+        <div class="text-xs text-slate-400 mt-1">${idle.length} Ladenhüter (&gt; 30 Tage)</div>
+      </div>
+    </div>`;
+
   let body;
   if (view === 'use') {
-    body = mr ? `${mr.period}${rorCard}${mr.daily}${mr.co2 || ''}${mr.top}<p class="text-[10px] text-zinc-500">Aus den Materialbelegen (feste Ist-Werte zum Buchungszeitpunkt). Stornierte Belege und Vorkochen zählen nicht als Verbrauch.</p>` : `${rorCard}<p class="text-[11px] text-zinc-500">${typeof t === 'function' ? t('lg.repUnloaded') : 'Materialstamm nicht geladen.'}</p>`;
+    body = mr
+      ? `${mr.period}
+         ${rorCard}
+         <div class="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-12 gap-4 lg:gap-5 items-start">
+           <div class="xl:col-span-8 min-w-0">${mr.daily}</div>
+           <div class="xl:col-span-4 min-w-0 space-y-4 lg:space-y-5">${mr.co2 || ''}${mr.top}</div>
+         </div>
+         <p class="text-xs text-slate-400">Aus den Materialbelegen (feste Ist-Werte zum Buchungszeitpunkt). Stornierte Belege und Vorkochen zählen nicht als Verbrauch.</p>`
+      : `${rorCard}<p class="text-xs text-slate-400">${typeof t === 'function' ? t('lg.repUnloaded') : 'Materialstamm nicht geladen.'}</p>`;
   } else if (view === 'recipes') {
-    body = `${rorCard}${mr ? mr.recipes : ''}`;
+    body = `<div class="space-y-4">${rorCard}${mr ? mr.recipes : ''}</div>`;
   } else if (view === 'stock') {
-    body = `${mr ? mr.stock : ''}${cardCritical}${cardIdle}${cardLevel}${unvaluedNote}`;
+    body = `<div class="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-12 gap-4 lg:gap-5 items-start">
+        <div class="xl:col-span-12 min-w-0">${cardLevel}</div>
+        <div class="xl:col-span-6 min-w-0">${mr ? mr.stock : ''}</div>
+        <div class="xl:col-span-6 min-w-0 space-y-4 lg:space-y-5">${cardCritical}${cardIdle}</div>
+      </div>${unvaluedNote}`;
   } else {
-    body = `<div class="grid grid-cols-2 gap-2">
+    body = `<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div class="flex gap-1 bg-zinc-900 border border-border rounded-xl p-1">${seg('gran', gran, 'week', typeof t === 'function' ? t('lg.repWeeks') : 'Wochen')}${seg('gran', gran, 'month', typeof t === 'function' ? t('lg.repMonths') : 'Monate')}</div>
         <div class="flex gap-1 bg-zinc-900 border border-border rounded-xl p-1">${seg('mode', mode, 'value', typeof t === 'function' ? t('lg.repValEur') : 'Wert €')}${seg('mode', mode, 'qty', typeof t === 'function' ? t('lg.repQty') : 'Menge')}</div>
-      </div>${cardFlow}${mr ? mr.balance : ''}${cardWaste}`;
+      </div>
+      <div class="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-12 gap-4 lg:gap-5 items-start">
+        <div class="xl:col-span-12 min-w-0">${cardFlow}</div>
+        <div class="xl:col-span-8 min-w-0">${mr ? mr.balance : ''}</div>
+        <div class="xl:col-span-4 min-w-0">${cardWaste}</div>
+      </div>`;
   }
 
   return `
-    <div class="space-y-3">
-      <div class="flex gap-1 bg-zinc-900 border border-border rounded-xl p-1">
+    <div class="space-y-4">
+      <div class="flex items-center gap-1.5 bg-zinc-900 border border-border rounded-xl p-1 overflow-x-auto no-scrollbar flex-nowrap">
         ${viewBtn('use', typeof t === 'function' ? t('lg.repTabUse') : 'Verbrauch', typeof t === 'function' ? t('lg.repTabUseSub') : 'Tag · Zutaten')}${viewBtn('stock', typeof t === 'function' ? t('lg.repTabStock') : 'Bestand', typeof t === 'function' ? t('lg.repTabStockSub') : 'Wert · Warnungen')}${viewBtn('flow', typeof t === 'function' ? t('lg.repTabFlow') : 'Zu/Abgang', typeof t === 'function' ? t('lg.repTabFlowSub') : 'Verlauf · Saldo')}${viewBtn('recipes', typeof t === 'function' ? t('lg.repTabRecipes') : 'Rezepte', typeof t === 'function' ? t('lg.repTabRecipesSub') : 'Kosten')}
       </div>
+      ${kpiStrip}
       ${body}
     </div>`;
 }

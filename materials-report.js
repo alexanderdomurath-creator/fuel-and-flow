@@ -100,9 +100,9 @@ function matRepDateLabel(s) {
 function matRepLinkRow(r, right, sub) {
   const open = state.inventory && state.inventory[r.key];
   const inner = `
-      <span class="min-w-0"><span class="block text-zinc-200 truncate">${invEsc(r.name)}</span>${sub ? `<span class="block text-[10px] text-zinc-500">${sub}</span>` : ''}</span>
-      <span class="font-semibold text-white shrink-0 text-right">${right}</span>`;
-  const cls = 'w-full flex items-center justify-between gap-2 py-1.5 border-t border-zinc-800 text-left text-[11px]';
+      <span class="min-w-0 flex-1"><span class="block text-[15px] sm:text-sm font-medium text-zinc-100 leading-snug break-words line-clamp-2 lg:truncate">${invEsc(r.name)}</span>${sub ? `<span class="block text-xs text-slate-400 mt-0.5">${sub}</span>` : ''}</span>
+      <span class="text-sm font-semibold tabular-nums text-white shrink-0 text-right">${right}</span>`;
+  const cls = 'w-full flex items-center justify-between gap-3 py-3 border-t border-white/[0.06] hover:bg-white/[0.03] px-1 -mx-1 rounded-lg text-left transition-colors';
   return open
     ? `<button type="button" onclick="invOpenItem('${invEsc(r.key)}')" class="${cls}">${inner}</button>`
     : `<div class="${cls}">${inner}</div>`;
@@ -219,28 +219,28 @@ function matRepSections(card, balanceSince, balanceLabel) {
   const daily = matRepDaily(since);
   const top = matRepTopIngredients(since);
   const stock = matRepStockValue();
-  const seg = d => `<button type="button" onclick="matRepSet(${d})" class="flex-1 py-1 rounded-lg text-[11px] font-semibold transition ${matRepDays === d ? 'bg-zinc-700 text-white' : 'text-zinc-400 hover:text-white'}">${d} Tage</button>`;
+  const seg = d => `<button type="button" onclick="matRepSet(${d})" class="flex-1 min-h-[40px] px-3 py-2 rounded-lg text-xs font-semibold transition ${matRepDays === d ? 'bg-zinc-700 text-white' : 'text-zinc-400 hover:text-white'}">${d} Tage</button>`;
   const perLabel = `letzte ${matRepDays} Tage`;
   const n = daily.rows.length;
 
   // 1. Verbrauch je Tag
   const maxKcal = Math.max(1, ...daily.rows.map(r => r.kcal));
   const dayRows = daily.rows.slice(0, 31).map(r => `
-      <div class="py-1.5 border-t border-zinc-800 text-[11px]">
-        <div class="flex items-center justify-between gap-2"><span class="text-zinc-200">${matRepDateLabel(r.date)}</span><span class="text-white font-semibold">${r.kcal > 0 ? fmtNum(r.kcal, 0) + ' kcal' : '–'} · ${invEur(r.cost)}</span></div>
-        <div class="h-1.5 rounded bg-zinc-800 mt-1 overflow-hidden"><div class="h-full bg-cyan-400/80" style="width:${Math.round((r.kcal / maxKcal) * 100)}%"></div></div>
-        <div class="text-[10px] text-zinc-500 mt-0.5">E ${fmtNum(r.protein, 0)} g · KH ${fmtNum(r.carbs, 0)} g · F ${fmtNum(r.fat, 0)} g</div>
+      <div class="py-2.5 border-t border-white/[0.06] text-xs">
+        <div class="flex items-center justify-between gap-2"><span class="text-zinc-200 font-medium">${matRepDateLabel(r.date)}</span><span class="text-white font-semibold tabular-nums">${r.kcal > 0 ? fmtNum(r.kcal, 0) + ' kcal' : '–'} · ${invEur(r.cost)}</span></div>
+        <div class="h-2 rounded-full bg-zinc-800 mt-1.5 overflow-hidden"><div class="h-full rounded-full bg-cyan-400/80" style="width:${Math.round((r.kcal / maxKcal) * 100)}%"></div></div>
+        <div class="text-xs text-slate-400 mt-1 tabular-nums">E ${fmtNum(r.protein, 0)} g · KH ${fmtNum(r.carbs, 0)} g · F ${fmtNum(r.fat, 0)} g</div>
       </div>`).join('');
   const dailyHtml = n ? `
-      <div class="grid grid-cols-3 gap-2 text-center">
-        <div class="rounded-xl bg-zinc-900 border border-border py-1.5"><div class="text-[10px] text-zinc-500">Ø kcal / Tag</div><div class="text-xs font-bold text-white">${fmtNum(daily.tot.kcal / n, 0)}</div></div>
-        <div class="rounded-xl bg-zinc-900 border border-border py-1.5"><div class="text-[10px] text-zinc-500">Ø Kosten / Tag</div><div class="text-xs font-bold text-white">${invEur(daily.tot.cost / n)}</div></div>
-        <div class="rounded-xl bg-zinc-900 border border-border py-1.5"><div class="text-[10px] text-zinc-500">Kosten gesamt</div><div class="text-xs font-bold text-white">${invEur(daily.tot.cost)}</div></div>
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 text-center">
+        <div class="rounded-xl bg-zinc-900 border border-border p-3"><div class="text-xs text-slate-400">Ø kcal / Tag</div><div class="text-lg font-bold tabular-nums text-white mt-0.5">${fmtNum(daily.tot.kcal / n, 0)}</div></div>
+        <div class="rounded-xl bg-zinc-900 border border-border p-3"><div class="text-xs text-slate-400">Ø Kosten / Tag</div><div class="text-lg font-bold tabular-nums text-white mt-0.5">${invEur(daily.tot.cost / n)}</div></div>
+        <div class="rounded-xl bg-zinc-900 border border-border p-3"><div class="text-xs text-slate-400">Kosten gesamt</div><div class="text-lg font-bold tabular-nums text-cyan-300 mt-0.5">${invEur(daily.tot.cost)}</div></div>
       </div>
       ${dayRows}
-      ${daily.rows.length > 31 ? `<div class="text-[10px] text-zinc-500">${typeof t === 'function' ? t('mr.last31') : 'Es werden die letzten 31 Tage mit Buchungen gezeigt.'}</div>` : ''}
-      <div class="text-[10px] text-zinc-500">${typeof t === 'function' ? t('mr.avgOverDays', { n, extra: daily.withoutMacros ? t('mr.noMacroSnap', { count: daily.withoutMacros }) : '' }) : `Ø über ${n} Tage mit Buchungen${daily.withoutMacros ? ` · ${daily.withoutMacros} Beleg(e) ohne Nährwert-Snapshot (nur in den Kosten)` : ''}.`}</div>`
-    : `<p class="text-[11px] text-zinc-500">${typeof t === 'function' ? t('mr.noConsDocs') : 'Im Zeitraum keine Verbrauchsbelege.'}</p>`;
+      ${daily.rows.length > 31 ? `<div class="text-xs text-slate-400">${typeof t === 'function' ? t('mr.last31') : 'Es werden die letzten 31 Tage mit Buchungen gezeigt.'}</div>` : ''}
+      <div class="text-xs text-slate-400">${typeof t === 'function' ? t('mr.avgOverDays', { n, extra: daily.withoutMacros ? t('mr.noMacroSnap', { count: daily.withoutMacros }) : '' }) : `Ø über ${n} Tage mit Buchungen${daily.withoutMacros ? ` · ${daily.withoutMacros} Beleg(e) ohne Nährwert-Snapshot (nur in den Kosten)` : ''}.`}</div>`
+    : `<p class="text-xs text-slate-400">${typeof t === 'function' ? t('mr.noConsDocs') : 'Im Zeitraum keine Verbrauchsbelege.'}</p>`;
 
   // 2. Top-Zutaten
   const topHtml = top.rows.length
@@ -263,11 +263,11 @@ function matRepSections(card, balanceSince, balanceLabel) {
       const lp = r.lastProd;
       const cmp = lp && lp.diff !== null ? ` · vorgekocht ${lp.date.split('-').reverse().join('.')} ${invEur(lp.cost)} (${lp.diff >= 0 ? '+' : '−'}${invEur(Math.abs(lp.diff))} seitdem)` : '';
       return `
-      <div class="py-1.5 border-t border-zinc-800 text-[11px]">
-        <div class="flex items-center justify-between gap-2"><span class="text-zinc-200 truncate">${invEsc(r.name)}</span><span class="${r.cost > 0 ? 'text-white' : 'text-cyan-300'} font-semibold shrink-0">${r.cost > 0 ? (r.complete ? ((r.estimated || []).length ? '≈ ' : '') + invEur(r.cost) : '≥ ' + invEur(r.cost)) : (typeof t === 'function' ? t('mr.noPrice') : 'kein Preis')}</span></div>
-        ${r.complete ? '' : `<div class="text-[10px] text-cyan-300/90">${typeof t === 'function' ? t('mr.priceMissing', { list: r.missing.map(invEsc).join(', ') }) : `Preis fehlt für: ${r.missing.map(invEsc).join(', ')}`}</div>`}
-        ${(r.estimated || []).length ? `<div class="text-[10px] text-sky-300/90">${typeof t === 'function' ? t('mr.priceEst', { list: r.estimated.map(invEsc).join(', ') }) : `≈ Näherungspreis für: ${r.estimated.map(invEsc).join(', ')} (wird bei Bon oder Zugang ersetzt)`}</div>` : ''}
-        <div class="text-[10px] text-zinc-500">${typeof t === 'function' ? t('mr.per100', { kcal: fmtNum(r.kcal100, 0), p: fmtNum(r.protein100, 1), cost: invEur(r.cost100), ppe: r.proteinPerEur ? ` · ${fmtNum(r.proteinPerEur, 0)} g P/€` : '', co2: r.co2 > 0 ? ` · ${fmtNum(r.co2, 2)} kg CO₂e` : '', cmp }) : `je 100 g: ${fmtNum(r.kcal100, 0)} kcal · E ${fmtNum(r.protein100, 1)} g · ${invEur(r.cost100)}${r.proteinPerEur ? ` · ${fmtNum(r.proteinPerEur, 0)} g Eiweiß je €` : ''}${r.co2 > 0 ? ` · ${fmtNum(r.co2, 2)} kg CO₂e` : ''}${cmp}`}</div>
+      <div class="py-2.5 border-t border-white/[0.06] text-xs space-y-0.5">
+        <div class="flex items-start justify-between gap-3"><span class="text-zinc-100 font-medium text-[15px] sm:text-sm leading-snug break-words line-clamp-2 lg:truncate">${invEsc(r.name)}</span><span class="${r.cost > 0 ? 'text-white' : 'text-cyan-300'} font-semibold tabular-nums shrink-0">${r.cost > 0 ? (r.complete ? ((r.estimated || []).length ? '≈ ' : '') + invEur(r.cost) : '≥ ' + invEur(r.cost)) : (typeof t === 'function' ? t('mr.noPrice') : 'kein Preis')}</span></div>
+        ${r.complete ? '' : `<div class="text-xs text-cyan-300/90">${typeof t === 'function' ? t('mr.priceMissing', { list: r.missing.map(invEsc).join(', ') }) : `Preis fehlt für: ${r.missing.map(invEsc).join(', ')}`}</div>`}
+        ${(r.estimated || []).length ? `<div class="text-xs text-sky-300/90">${typeof t === 'function' ? t('mr.priceEst', { list: r.estimated.map(invEsc).join(', ') }) : `≈ Näherungspreis für: ${r.estimated.map(invEsc).join(', ')} (wird bei Bon oder Zugang ersetzt)`}</div>` : ''}
+        <div class="text-xs text-slate-400 tabular-nums">${typeof t === 'function' ? t('mr.per100', { kcal: fmtNum(r.kcal100, 0), p: fmtNum(r.protein100, 1), cost: invEur(r.cost100), ppe: r.proteinPerEur ? ` · ${fmtNum(r.proteinPerEur, 0)} g P/€` : '', co2: r.co2 > 0 ? ` · ${fmtNum(r.co2, 2)} kg CO₂e` : '', cmp }) : `je 100 g: ${fmtNum(r.kcal100, 0)} kcal · E ${fmtNum(r.protein100, 1)} g · ${invEur(r.cost100)}${r.proteinPerEur ? ` · ${fmtNum(r.proteinPerEur, 0)} g Eiweiß je €` : ''}${r.co2 > 0 ? ` · ${fmtNum(r.co2, 2)} kg CO₂e` : ''}${cmp}`}</div>
       </div>`;
     }).join('') + `<div class="text-[10px] text-zinc-500">${typeof t === 'function' ? t('mr.recFoot', { count: rcs.length, incomp: rcs.some(r => r.complete === false) ? t('mr.recIncomp') : '' }) : `Kosten je Rezept (1×, ${rcs.length} Rezepte) zum aktuellen Ø-Preis der Zutaten, sortiert nach Preis je 100 g.${rcs.some(r => r.complete === false) ? ' „≥“ = mindestens eine Zutat ohne Preis, Kosten unvollständig.' : ''}`}</div>`
     : `<p class="text-[11px] text-zinc-500">${typeof t === 'function' ? t('mr.noRecBom') : 'Noch keine Rezepte mit Stückliste.'}</p>`;
@@ -286,10 +286,10 @@ function matRepSections(card, balanceSince, balanceLabel) {
   const pv = balanceSince ? matRepPurchaseVsUse(balanceSince) : { rows: [], tot: { buyVal: 0, useVal: 0, adjVal: 0 } };
   const sgn = v => (v > 0 ? '+' : v < 0 ? '−' : '±');
   const pvHtml = pv.rows.length
-    ? `<div class="grid grid-cols-3 gap-2 text-center">
-        <div class="rounded-xl bg-zinc-900 border border-border py-1.5"><div class="text-[10px] text-zinc-500">Einkauf</div><div class="text-xs font-bold text-sky-300">${invEur(pv.tot.buyVal)}</div></div>
-        <div class="rounded-xl bg-zinc-900 border border-border py-1.5"><div class="text-[10px] text-zinc-500">Verbrauch</div><div class="text-xs font-bold text-cyan-300">${invEur(pv.tot.useVal)}</div></div>
-        <div class="rounded-xl bg-zinc-900 border border-border py-1.5"><div class="text-[10px] text-zinc-500">Inventur</div><div class="text-xs font-bold ${pv.tot.adjVal < 0 ? 'text-rose-300' : 'text-white'}">${pv.tot.adjVal < 0 ? '−' : pv.tot.adjVal > 0 ? '+' : ''}${invEur(Math.abs(pv.tot.adjVal))}</div></div>
+    ? `<div class="grid grid-cols-1 sm:grid-cols-3 gap-3 text-center">
+        <div class="rounded-xl bg-zinc-900 border border-border p-3"><div class="text-xs text-slate-400">Einkauf</div><div class="text-lg font-bold tabular-nums text-sky-300 mt-0.5">${invEur(pv.tot.buyVal)}</div></div>
+        <div class="rounded-xl bg-zinc-900 border border-border p-3"><div class="text-xs text-slate-400">Verbrauch</div><div class="text-lg font-bold tabular-nums text-cyan-300 mt-0.5">${invEur(pv.tot.useVal)}</div></div>
+        <div class="rounded-xl bg-zinc-900 border border-border p-3"><div class="text-xs text-slate-400">Inventur</div><div class="text-lg font-bold tabular-nums ${pv.tot.adjVal < 0 ? 'text-rose-300' : 'text-white'} mt-0.5">${pv.tot.adjVal < 0 ? '−' : pv.tot.adjVal > 0 ? '+' : ''}${invEur(Math.abs(pv.tot.adjVal))}</div></div>
       </div>`
       + pv.rows.slice(0, 20).map(r => matRepLinkRow(r, `${sgn(r.saldo)}${invFmtGrams(Math.abs(r.saldo), r.unit)}`,
         `Einkauf ${invFmtGrams(r.buy, r.unit)} · Verbrauch ${invFmtGrams(r.use, r.unit)}${r.adj ? ` · Inventur ${r.adj > 0 ? '+' : '−'}${invFmtGrams(Math.abs(r.adj), r.unit)}` : ''}`)).join('')
@@ -299,11 +299,11 @@ function matRepSections(card, balanceSince, balanceLabel) {
   // 6. CO₂-Verbrauch
   const co2 = matRepConsumptionCo2(since);
   const co2Html = co2 && co2.totalKg > 0
-    ? `<div class="grid grid-cols-2 gap-2 text-center">
-        <div class="rounded-xl bg-zinc-900 border border-border py-1.5"><div class="text-[10px] text-zinc-500">Verbrauch gesamt</div><div class="text-xs font-bold text-cyan-300">${fmtNum(co2.totalKg, 2)} kg CO₂e</div></div>
-        <div class="rounded-xl bg-zinc-900 border border-border py-1.5"><div class="text-[10px] text-zinc-500">Ø / Tag</div><div class="text-xs font-bold text-white">${fmtNum(co2.days ? co2.totalKg / co2.days : 0, 2)} kg CO₂e</div></div>
+    ? `<div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-center">
+        <div class="rounded-xl bg-zinc-900 border border-border p-3"><div class="text-xs text-slate-400">Verbrauch gesamt</div><div class="text-lg font-bold tabular-nums text-cyan-300 mt-0.5">${fmtNum(co2.totalKg, 2)} kg CO₂e</div></div>
+        <div class="rounded-xl bg-zinc-900 border border-border p-3"><div class="text-xs text-slate-400">Ø / Tag</div><div class="text-lg font-bold tabular-nums text-white mt-0.5">${fmtNum(co2.days ? co2.totalKg / co2.days : 0, 2)} kg CO₂e</div></div>
       </div>`
-      + co2.rows.map(r => `<div class="flex items-center justify-between py-1 border-t border-zinc-800 text-[11px]"><span class="text-zinc-300">${invEsc(r.label)}</span><span class="text-white font-semibold">${fmtNum(r.kg, 2)} kg <span class="text-[10px] font-normal text-zinc-500">(${Math.round((r.kg / co2.totalKg) * 100)} %)</span></span></div>`).join('')
+      + co2.rows.map(r => `<div class="flex items-center justify-between py-2.5 border-t border-white/[0.06] text-xs"><span class="text-zinc-200 font-medium">${invEsc(r.label)}</span><span class="text-white font-semibold tabular-nums">${fmtNum(r.kg, 2)} kg <span class="font-normal text-slate-400">(${Math.round((r.kg / co2.totalKg) * 100)} %)</span></span></div>`).join('')
       + `<div class="text-[10px] text-zinc-500">${co2.allFromDb ? (typeof t === 'function' ? t('mr.co2FromDb') : 'Berechnet mit Stash-Emissionsfaktoren.') : (typeof t === 'function' ? t('mr.co2Fallback') : 'Berechnet mit Richtwerten (bei Stash-Login automatisch mit emission_factors).')}</div>`
       + (typeof isModuleEnabled === 'function' && isModuleEnabled('co2') && typeof co2OpenJournalModal === 'function'
         ? `<button type="button" onclick="co2OpenJournalModal()" class="w-full py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-cyan-500/30 text-cyan-300 text-[11px] font-semibold inline-flex items-center justify-center gap-1.5">${uiIcon('bookOpen', 'w-3.5 h-3.5')}<span>${typeof t === 'function' ? t('mr.co2JournalBtn') : 'CO₂-Belegjournal öffnen'}</span></button>`
