@@ -1310,7 +1310,7 @@ function generateAppIconDataUrl(size) {
   return canvas.toDataURL('image/png');
 }
 
-const APP_VERSION = 'v20261229-644';
+const APP_VERSION = 'v20261229-645';
 let appVersionStatus = 'checking'; // 'checking' | 'current' | 'outdated' | 'offline'
 let appRemoteVersion = '';
 let appVersionLastCheckMs = 0;
@@ -21231,7 +21231,7 @@ function openShoppingListModal() {
             ${uiIcon('copy', 'w-3.5 h-3.5')}<span>Kopieren</span>
           </button>
           <button type="button" onclick="openShoppingJsonImportModal()"
-            class="px-3 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-200 font-semibold text-xs inline-flex items-center justify-center gap-1.5 transition">
+            class="hidden md:inline-flex px-3 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-200 font-semibold text-xs items-center justify-center gap-1.5 transition">
             ${uiIcon('upload', 'w-3.5 h-3.5')}<span>JSON importieren</span>
           </button>
           ${doneItems.length > 0 ? `
