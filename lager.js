@@ -2597,20 +2597,31 @@ async function invMaintCleanupOrphans() {
 }
 
 function invMaintStats() {
+  const _safeLen = (fn) => { try { const r = fn(); return Array.isArray(r) ? r.length : (Number(r) || 0); } catch (_) { return 0; } };
   const invList = Object.values((state && state.inventory) || {});
   const activeInv = invList.filter(it => it && (typeof invIsActiveItem !== 'function' || invIsActiveItem(it)));
-  const catsCount = (typeof invSyncCategories === 'function' ? invSyncCategories() : []).length;
+  let catsCount = 0;
+  try {
+    if (typeof invSyncCategories === 'function') invSyncCategories();
+    if (typeof INV_CATEGORIES !== 'undefined' && Array.isArray(INV_CATEGORIES)) catsCount = INV_CATEGORIES.length;
+  } catch (_) {}
   const noCat = activeInv.filter(it => !it.cat && !it.category).length;
   const missingArtNo = invMaintCountMissingArticleNos();
   const orphans = invMaintCountOrphans();
-  const unvalued = typeof invUnvaluedItems === 'function' ? invUnvaluedItems().length : 0;
-  const priceUnvalued = typeof matPriceListUnvalued === 'function' ? matPriceListUnvalued().length : unvalued;
-  const priceMissingApprox = typeof matPriceMissing === 'function' ? matPriceMissing(true).length : 0;
-  const missingEan = typeof matEanMissing === 'function' ? matEanMissing().length : 0;
-  const missingNutr = typeof matNutrMissing === 'function' ? matNutrMissing().length : 0;
-  const dupes = typeof mdFindDuplicates === 'function' ? mdFindDuplicates().length : 0;
-  const recipeGaps = typeof mcFindGaps === 'function' ? mcFindGaps().length : 0;
-  const phStats = typeof phPharmacyStats === 'function' ? phPharmacyStats() : { meds: 0, supps: 0, expired: 0, soon: 0, reorder: 0, alerts: 0 };
+  const unvalued = typeof invUnvaluedItems === 'function' ? _safeLen(() => invUnvaluedItems()) : 0;
+  const priceUnvalued = typeof matPriceListUnvalued === 'function' ? _safeLen(() => matPriceListUnvalued()) : unvalued;
+  const priceMissingApprox = typeof matPriceMissing === 'function' ? _safeLen(() => matPriceMissing(true)) : 0;
+  const missingEan = typeof matEanMissing === 'function' ? _safeLen(() => matEanMissing()) : 0;
+  const missingNutr = typeof matNutrMissing === 'function' ? _safeLen(() => matNutrMissing()) : 0;
+  const dupes = typeof mdFindDuplicates === 'function' ? _safeLen(() => mdFindDuplicates()) : 0;
+  const recipeGaps = typeof mcFindGaps === 'function' ? _safeLen(() => mcFindGaps()) : 0;
+  let phStats = { meds: 0, supps: 0, expired: 0, soon: 0, reorder: 0, alerts: 0 };
+  try {
+    if (typeof phPharmacyStats === 'function') {
+      const p = phPharmacyStats();
+      if (p && typeof p === 'object') phStats = p;
+    }
+  } catch (_) {}
   const lowStock = activeInv.filter(it => Number(it.minThresholdGrams) > 0 && Number(it.currentGrams) <= Number(it.minThresholdGrams)).length;
   const archived = invList.filter(it => it && it.archived === true && it.is_deleted !== true).length;
   const trash = invList.filter(it => it && it.is_deleted === true).length;
