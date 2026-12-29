@@ -3008,8 +3008,8 @@ function flRenderCoPicker() {
         ${[['ALL', _t('fl.coTypeAll')], ['INTERNAL_ORDER', _t('fl.coTypeOrders')], ['COST_CENTER', _t('fl.coTypeCenters')]].map(([t, l]) => `<button type="button" onclick="flCoPickerState.typeFilter='${t}';flRenderCoPicker()" class="px-2.5 py-1 rounded-xl text-[11px] border transition ${flCoPickerState.typeFilter === t ? 'bg-sky-500/20 border-sky-400 text-sky-200 font-semibold' : 'bg-zinc-950 border-zinc-800 text-zinc-400 hover:text-white'}">${l}</button>`).join('')}
         <span class="ml-auto text-[10px] text-zinc-500">${_t('fl.coHits', { n: list.length })}</span>
       </div>
-      <div class="grid grid-cols-1 md:grid-cols-12 gap-2.5">
-        <div class="md:col-span-6 space-y-1 max-h-[38vh] overflow-y-auto pr-0.5">
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+        <div class="space-y-1 max-h-[38vh] overflow-y-auto pr-0.5">
           ${list.length ? list.map(o => {
             const active = selObj && String(selObj.id) === String(o.id);
             const sm = FL_CO_STATUS_META[o.status] || FL_CO_STATUS_META.ACTIVE;
@@ -3032,7 +3032,7 @@ function flRenderCoPicker() {
             <button type="button" onclick="flCoStartCreate(${JSON.stringify(flCoPickerState.query || '')})" class="px-3 py-1.5 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-500/40 text-sky-200 text-[11px] font-semibold">${flCoPickerState.query ? _t('fl.coCreateWithQuery', { q: flEsc(flCoPickerState.query) }) : _t('fl.coCreateNewShort')}</button>
           </div>`}
         </div>
-        <div class="md:col-span-6 rounded-2xl bg-zinc-950/80 border border-zinc-800 p-2.5 space-y-2">
+        <div class="rounded-2xl bg-zinc-950/80 border border-zinc-800 p-2.5 space-y-2">
           ${selObj ? `
             ${flCoBannerHtml(selObj, 'h-28')}
             <div class="flex items-start justify-between gap-2">

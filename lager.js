@@ -2447,29 +2447,29 @@ function invRenderReport() {
     body = mr
       ? `${mr.period}
          ${rorCard}
-         <div class="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-12 gap-4 lg:gap-5 items-start">
-           <div class="xl:col-span-8 min-w-0">${mr.daily}</div>
-           <div class="xl:col-span-4 min-w-0 space-y-4 lg:space-y-5">${mr.co2 || ''}${mr.top}</div>
+         <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 lg:gap-5 items-start">
+           <div class="lg:col-span-8 min-w-0">${mr.daily}</div>
+           <div class="lg:col-span-4 min-w-0 space-y-4 lg:space-y-5">${mr.co2 || ''}${mr.top}</div>
          </div>
          <p class="text-xs text-slate-400">Aus den Materialbelegen (feste Ist-Werte zum Buchungszeitpunkt). Stornierte Belege und Vorkochen zählen nicht als Verbrauch.</p>`
       : `${rorCard}<p class="text-xs text-slate-400">${typeof t === 'function' ? t('lg.repUnloaded') : 'Materialstamm nicht geladen.'}</p>`;
   } else if (view === 'recipes') {
     body = `<div class="space-y-4">${rorCard}${mr ? mr.recipes : ''}</div>`;
   } else if (view === 'stock') {
-    body = `<div class="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-12 gap-4 lg:gap-5 items-start">
-        <div class="xl:col-span-12 min-w-0">${cardLevel}</div>
-        <div class="xl:col-span-6 min-w-0">${mr ? mr.stock : ''}</div>
-        <div class="xl:col-span-6 min-w-0 space-y-4 lg:space-y-5">${cardCritical}${cardIdle}</div>
+    body = `<div class="grid grid-cols-1 lg:grid-cols-12 gap-4 lg:gap-5 items-start">
+        <div class="lg:col-span-12 min-w-0">${cardLevel}</div>
+        <div class="lg:col-span-6 min-w-0">${mr ? mr.stock : ''}</div>
+        <div class="lg:col-span-6 min-w-0 space-y-4 lg:space-y-5">${cardCritical}${cardIdle}</div>
       </div>${unvaluedNote}`;
   } else {
     body = `<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div class="flex gap-1 bg-zinc-900 border border-border rounded-xl p-1">${seg('gran', gran, 'week', typeof t === 'function' ? t('lg.repWeeks') : 'Wochen')}${seg('gran', gran, 'month', typeof t === 'function' ? t('lg.repMonths') : 'Monate')}</div>
         <div class="flex gap-1 bg-zinc-900 border border-border rounded-xl p-1">${seg('mode', mode, 'value', typeof t === 'function' ? t('lg.repValEur') : 'Wert €')}${seg('mode', mode, 'qty', typeof t === 'function' ? t('lg.repQty') : 'Menge')}</div>
       </div>
-      <div class="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-12 gap-4 lg:gap-5 items-start">
-        <div class="xl:col-span-12 min-w-0">${cardFlow}</div>
-        <div class="xl:col-span-8 min-w-0">${mr ? mr.balance : ''}</div>
-        <div class="xl:col-span-4 min-w-0">${cardWaste}</div>
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 lg:gap-5 items-start">
+        <div class="lg:col-span-12 min-w-0">${cardFlow}</div>
+        <div class="lg:col-span-8 min-w-0">${mr ? mr.balance : ''}</div>
+        <div class="lg:col-span-4 min-w-0">${cardWaste}</div>
       </div>`;
   }
 
@@ -2671,7 +2671,7 @@ function invRenderMaintenance() {
     return `
       <section class="space-y-2">
         <h3 class="text-[11px] font-bold uppercase tracking-wider text-zinc-400 px-1">${title}</h3>
-        <div class="grid grid-cols-1 md:grid-cols-2 gap-2">${html}</div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">${html}</div>
       </section>`;
   };
 

@@ -1310,7 +1310,7 @@ function generateAppIconDataUrl(size) {
   return canvas.toDataURL('image/png');
 }
 
-const APP_VERSION = 'v20261229-630';
+const APP_VERSION = 'v20261229-631';
 let appVersionStatus = 'checking'; // 'checking' | 'current' | 'outdated' | 'offline'
 let appRemoteVersion = '';
 let appVersionLastCheckMs = 0;
@@ -15699,10 +15699,10 @@ function renderRecipeDetailPage(rec) {
           <div class="flex items-center gap-2 min-w-0 flex-1">
             <button type="button" onclick="closeRecipeDetail()" title="Schließen" aria-label="Rezept schließen"
               class="shrink-0 px-2.5 py-1.5 rounded-xl bg-card hover:bg-cardHover border border-border text-zinc-200 text-xs font-semibold inline-flex items-center gap-1 transition">
-              <span>←</span><span class="hidden sm:inline">${escapeHtmlAttr(typeof getPreviousNavLabel === 'function' ? getPreviousNavLabel('Zurück') : 'Zurück')}</span>
+              <span>←</span><span class="hidden md:inline">${escapeHtmlAttr(typeof getPreviousNavLabel === 'function' ? getPreviousNavLabel('Zurück') : 'Zurück')}</span>
             </button>
             <h2 class="text-sm sm:text-base font-bold text-white truncate">${escapeHtmlAttr(rec.name)}</h2>
-            ${rec.prepMinutes ? `<span class="hidden sm:inline-flex shrink-0 px-2 py-0.5 rounded-lg bg-zinc-900 border border-border text-[10px] font-semibold text-zinc-300 items-center gap-1">${uiIcon('timer', 'w-3 h-3 text-zinc-400')}<span>${rec.prepMinutes} Min.</span></span>` : ''}
+            ${rec.prepMinutes ? `<span class="hidden md:inline-flex shrink-0 px-2 py-0.5 rounded-lg bg-zinc-900 border border-border text-[10px] font-semibold text-zinc-300 items-center gap-1">${uiIcon('timer', 'w-3 h-3 text-zinc-400')}<span>${rec.prepMinutes} Min.</span></span>` : ''}
           </div>
           <div class="flex items-center gap-1 shrink-0">
             <button type="button" onclick="openRecipeLogDialog('${q(rec.id)}', ${scale})" title="Kochen / Bestand buchen (${scaleLabel})"
@@ -15714,7 +15714,7 @@ function renderRecipeDetailPage(rec) {
               ${uiIcon('edit')}
             </button>
             <button type="button" onclick="copyRecipeAsTemplate('${q(rec.id)}')" title="Als Kopievorlage verwenden" aria-label="Als Kopievorlage verwenden"
-              class="hidden sm:flex w-8 h-8 items-center justify-center rounded-xl bg-card hover:bg-cardHover border border-border text-zinc-200 hover:text-cyan-300 transition">
+              class="hidden md:flex w-8 h-8 items-center justify-center rounded-xl bg-card hover:bg-cardHover border border-border text-zinc-200 hover:text-cyan-300 transition">
               ${uiIcon('copy')}
             </button>
             <button type="button" onclick="deleteRecipeById('${q(rec.id)}')" title="Rezept löschen" aria-label="Rezept löschen"
@@ -15761,7 +15761,7 @@ function renderRecipeDetailPage(rec) {
                   ${(() => { const cm = getRecipeConsumedLabel(rec); return `<span class="inline-flex items-center gap-1">${uiIconToken(cm.icon, 'w-3.5 h-3.5')}<span>${eatenCount}× ${cm.verb}</span></span>`; })()}
                 </span>
               </div>
-              ${rec.prepMinutes ? `<span class="sm:hidden px-2 py-0.5 rounded-lg bg-zinc-900 border border-border text-[11px] font-semibold text-zinc-300 inline-flex items-center gap-1">${uiIcon('timer', 'w-3.5 h-3.5 text-zinc-400')}<span>${rec.prepMinutes} Min.</span></span>` : ''}
+              ${rec.prepMinutes ? `<span class="md:hidden px-2 py-0.5 rounded-lg bg-zinc-900 border border-border text-[11px] font-semibold text-zinc-300 inline-flex items-center gap-1">${uiIcon('timer', 'w-3.5 h-3.5 text-zinc-400')}<span>${rec.prepMinutes} Min.</span></span>` : ''}
             </div>
             <div class="flex flex-wrap items-center gap-1.5">
               ${tags.map(tag => `
