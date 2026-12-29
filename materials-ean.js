@@ -30,16 +30,26 @@ function matEanBatchClose() {
   closeModal();
 }
 
+function meNormalizeBrand(raw) {
+  if (!raw) return '';
+  const first = Array.isArray(raw) ? raw[0] : String(raw).split(',')[0];
+  return String(first || '').trim().replace(/^[a-z]{2,3}:/i, '').trim();
+}
+
 async function meFetchHost(host, query, signal) {
   const ctrl = new AbortController();
   const onAbort = () => ctrl.abort();
   if (signal) signal.addEventListener('abort', onAbort, { once: true });
   const t = setTimeout(() => ctrl.abort(), 8000);
   try {
-    const url = `https://${host}/api/v2/search?search_terms=${encodeURIComponent(query)}&lc=de&cc=de&page_size=6&fields=code,product_name,product_name_de,brands,quantity`;
+    const isFood = host === 'world.openfoodfacts.org';
+    const url = isFood
+      ? `https://search.openfoodfacts.org/search?q=${encodeURIComponent(query)}&page_size=6&fields=code,product_name,product_name_de,brands,quantity,_score`
+      : `https://${host}/cgi/search.pl?search_terms=${encodeURIComponent(query)}&search_simple=1&action=process&json=1&page_size=6&fields=code,product_name,product_name_de,brands,quantity`;
     const res = await fetch(url, { signal: ctrl.signal });
     if (!res.ok) return [];
     const data = await res.json();
+    if (isFood) return Array.isArray(data && data.hits) ? data.hits : [];
     return Array.isArray(data && data.products) ? data.products : [];
   } catch (e) {
     return [];
@@ -65,11 +75,13 @@ async function meLookupMaterial(m, usedEans, signal) {
       if (!code || !name || seen.has(code) || usedEans.has(code)) continue;
       if (typeof matEanValid === 'function' && !matEanValid(code)) continue;
       seen.add(code);
+      const score = Number.isFinite(Number(p._score)) ? Number(p._score) : null;
       cands.push({
         code,
         name,
-        brands: String(p.brands || '').split(',')[0].trim(),
-        qty: String(p.quantity || '').trim()
+        brands: meNormalizeBrand(p.brands),
+        qty: String(p.quantity || '').trim(),
+        ...(score !== null ? { score } : {})
       });
       if (cands.length >= 3) break;
     }
@@ -120,6 +132,20 @@ function mePick(matId, code) {
   meRenderModal();
 }
 
+function mePickFirstAll() {
+  meState.rows.forEach(r => {
+    if (r && r.m && Array.isArray(r.cands) && r.cands.length > 0 && r.cands[0].code && !meState.picked[r.m.id]) {
+      meState.picked[r.m.id] = r.cands[0].code;
+    }
+  });
+  meRenderModal();
+}
+
+function meClearPicked() {
+  meState.picked = {};
+  meRenderModal();
+}
+
 function meApplyPicked() {
   const entries = Object.entries(meState.picked).filter(([, code]) => code);
   if (!entries.length) return;
@@ -159,15 +185,22 @@ function meRenderModal() {
 
   const cardsHtml = withHits.map(({ m, cands }) => {
     const cur = meState.picked[m.id] || '';
-    const chips = cands.map(c => {
+    const topLabel = typeof t === 'function' ? t('mean.topMatch') : 'Top-Treffer';
+    const chips = cands.map((c, idx) => {
       const active = cur === c.code;
       const meta = [c.brands, c.qty, `EAN ${c.code}`].filter(Boolean).join(' · ');
+      const topBadge = idx === 0
+        ? `<span class="shrink-0 px-1.5 py-0.5 rounded-md text-[9px] font-semibold bg-emerald-500/15 border border-emerald-500/35 text-emerald-300">${invEsc(topLabel)}</span>`
+        : '';
       return `
         <button type="button" onclick="mePick('${invEsc(m.id)}','${invEsc(c.code)}')"
           class="w-full text-left rounded-xl border px-2.5 py-2 transition ${
             active ? 'bg-cyan-500/15 border-cyan-500/50 text-white' : 'bg-zinc-950/70 border-border text-zinc-300 hover:border-zinc-700'
           }">
-          <div class="text-xs font-medium truncate">${active ? '✓ ' : ''}${invEsc(c.name)}</div>
+          <div class="flex items-center justify-between gap-2">
+            <div class="text-xs font-medium truncate">${active ? '✓ ' : ''}${invEsc(c.name)}</div>
+            ${topBadge}
+          </div>
           <div class="text-[10px] ${active ? 'text-cyan-300' : 'text-zinc-500'} truncate">${invEsc(meta)}</div>
         </button>`;
     }).join('');
@@ -195,6 +228,11 @@ function meRenderModal() {
       </div>
       ${meState.err ? `<div class="text-[11px] text-cyan-300">${invEsc(meState.err)}</div>` : ''}
       <div class="text-[11px] text-zinc-400">${invEsc(statusLine)}</div>
+      ${!meState.busy && withHits.length ? `
+        <div class="flex gap-2">
+          <button type="button" onclick="mePickFirstAll()" class="flex-1 py-1.5 px-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-border text-zinc-200 text-[11px] font-semibold transition">${typeof t === 'function' ? t('mean.pickFirstAll') : 'Ersten Treffer für alle wählen'}</button>
+          <button type="button" onclick="meClearPicked()" ${!pickCount ? 'disabled' : ''} class="py-1.5 px-2.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-300 disabled:opacity-40 disabled:cursor-not-allowed text-[11px] font-semibold transition">${typeof t === 'function' ? t('mean.clearPicked') : 'Auswahl leeren'}</button>
+        </div>` : ''}
       <div class="space-y-2 max-h-[50vh] overflow-y-auto pr-0.5">
         ${cardsHtml || (!meState.busy && meState.rows.length ? `<p class="text-xs text-zinc-500 text-center py-4">${typeof t === 'function' ? t('mean.noHitsEmpty') : 'Keine passenden EAN-Treffer gefunden.'}</p>` : '')}
       </div>
