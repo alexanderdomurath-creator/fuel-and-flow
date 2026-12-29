@@ -20,6 +20,8 @@
   const DEFAULT_TABLES = () => ({
     fuel_sync: [],
     materials: [],
+    user_article_settings: [],
+    recipes: [],
     bom_items: [],
     material_documents: [],
     material_document_items: [],
@@ -203,7 +205,11 @@
 
     for (const [key, val] of searchParams.entries()) {
       if (key === 'select' || key === 'on_conflict' || key === 'order' || key === 'limit' || key === 'offset') continue;
-      if (val.startsWith('eq.')) {
+      if (val === 'is.null') {
+        list = list.filter(r => r[key] === null || r[key] === undefined);
+      } else if (val === 'not.is.null' || val === 'is.not.null') {
+        list = list.filter(r => r[key] !== null && r[key] !== undefined);
+      } else if (val.startsWith('eq.')) {
         const expected = val.slice(3);
         list = list.filter(r => String(r[key]) === expected);
       } else if (val.startsWith('neq.')) {
@@ -563,6 +569,44 @@
         return makeJsonResponse({ reversed: true, id: targetId }, 200);
       }
 
+      if (path.includes('/rest/v1/rpc/propose_global_article')) {
+        const ean = String((bodyObj && bodyObj.p_barcode) || '').replace(/\D/g, '');
+        const name = String((bodyObj && bodyObj.p_name) || '').trim();
+        if (!ean || !name) {
+          return makeJsonResponse({ code: '22023', message: 'Barcode und Name erforderlich.' }, 400);
+        }
+        const mats = this._db.tables.materials || (this._db.tables.materials = []);
+        const existing = mats.find(r => (r.user_id == null && r.is_global === true) && String(r.barcode || '').trim() === ean && !r.deleted_at);
+        if (existing) {
+          return makeJsonResponse({ status: 'exists', id: existing.id, name: existing.name, verification_status: existing.verification_status || 'verified' }, 200);
+        }
+        const newId = 'demo_global_' + ean;
+        mats.push({
+          sync_key: '__global__',
+          id: newId,
+          user_id: null,
+          is_global: true,
+          is_public: true,
+          verification_status: 'unverified',
+          name,
+          brand: (bodyObj && bodyObj.p_brand) || null,
+          barcode: ean,
+          material_type: 'RAW',
+          base_unit: (bodyObj && bodyObj.p_base_unit) === 'ml' ? 'ml' : 'g',
+          yield_quantity: 100,
+          kcal_per_yield: bodyObj ? bodyObj.p_kcal_100 : null,
+          protein_per_yield: bodyObj ? bodyObj.p_protein_100 : null,
+          carbs_per_yield: bodyObj ? bodyObj.p_carbs_100 : null,
+          fat_per_yield: bodyObj ? bodyObj.p_fat_100 : null,
+          category: (bodyObj && bodyObj.p_category) || null,
+          created_at: new Date().toISOString(),
+          updated_at: new Date().toISOString(),
+          deleted_at: null
+        });
+        this._saveDbToStorage();
+        return makeJsonResponse({ status: 'created_unverified', id: newId, name, verification_status: 'unverified' }, 200);
+      }
+
       // REST-Tabellen
       const restMatch = path.match(/\/rest\/v1\/([^/?]+)/);
       if (!restMatch) return makeJsonResponse([], 200);
@@ -609,6 +653,10 @@
 
       if (method === 'PATCH') {
         const matched = applyPostgrestQuery(rows, parsedUrl.searchParams);
+        // 3-Ebenen-RLS im Sandbox-Modus: globale Zeilen sind strikt read-only!
+        if ((table === 'materials' || table === 'material_eans' || table === 'emission_factors') && matched.some(m => m && m.is_global === true && m.user_id == null)) {
+          return makeJsonResponse({ code: '42501', message: 'RLS_GLOBAL_READ_ONLY: Globale Stammdaten dürfen nicht verändert werden.' }, 403);
+        }
         const matchSet = new Set(matched.map(m => m.id));
         rows.forEach((r, idx) => {
           if (matchSet.has(r.id) || (matched.length && !r.id)) {
@@ -621,6 +669,9 @@
 
       if (method === 'DELETE') {
         const matched = applyPostgrestQuery(rows, parsedUrl.searchParams);
+        if ((table === 'materials' || table === 'material_eans' || table === 'emission_factors') && matched.some(m => m && m.is_global === true && m.user_id == null)) {
+          return makeJsonResponse({ code: '42501', message: 'RLS_GLOBAL_READ_ONLY: Globale Stammdaten dürfen nicht gelöscht werden.' }, 403);
+        }
         const matchSet = new Set(matched);
         this._db.tables[table] = rows.filter(r => {
           const hit = matched.some(m => (m.id && r.id === m.id) || JSON.stringify(m) === JSON.stringify(r));

@@ -1310,7 +1310,7 @@ function generateAppIconDataUrl(size) {
   return canvas.toDataURL('image/png');
 }
 
-const APP_VERSION = 'v20261229-636';
+const APP_VERSION = 'v20261229-637';
 let appVersionStatus = 'checking'; // 'checking' | 'current' | 'outdated' | 'offline'
 let appRemoteVersion = '';
 let appVersionLastCheckMs = 0;
@@ -2381,6 +2381,9 @@ function normalizeInventoryState(obj) {
   })) : [];
   obj.bomItems = Array.isArray(obj.bomItems) ? obj.bomItems.filter(b => b && b.id) : [];
   obj.materialEans = Array.isArray(obj.materialEans) ? obj.materialEans.filter(e => e && e.ean && e.materialId) : [];
+  obj.userArticleSettings = (obj.userArticleSettings && typeof obj.userArticleSettings === 'object' && !Array.isArray(obj.userArticleSettings))
+    ? obj.userArticleSettings
+    : {};
   if (typeof matEnsureState === 'function') matEnsureState(obj);
   obj.schemaVersion = Math.max(1, Math.round(Number(obj.schemaVersion) || 1));
   // Sport-Belege & Equipment (Addon sport-assets.js) & Bio-QM (bio-qm.js)
@@ -3251,6 +3254,9 @@ function mergeCloudStates(localSt, remoteSt) {
   });
   merged.materialEans = [...eanMap.values()].filter(e => !isDeleted(e.id) && !isDeleted(e.materialId));
   merged.bomItems = mergeByKey(primary.bomItems, secondary.bomItems, b => b.id).filter(b => !isDeleted(b.id));
+  merged.userArticleSettings = typeof tierMergeSettingsMaps === 'function'
+    ? tierMergeSettingsMaps(primary.userArticleSettings, secondary.userArticleSettings)
+    : { ...(secondary.userArticleSettings || {}), ...(primary.userArticleSettings || {}) };
   merged.schemaVersion = Math.max(Number(primary.schemaVersion) || 1, Number(secondary.schemaVersion) || 1);
   if (typeof matNormalizeMaterials === 'function') { try { matNormalizeMaterials(merged); } catch (e) { console.warn('Materialstamm: Bereinigung nach Merge fehlgeschlagen', e); } }
   restoreMissingPhotoData(merged, loc, rem);

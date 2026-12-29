@@ -160,7 +160,7 @@ function matFindByInvKey(key, name) {
 
 function matMirrorBuildRows() {
   matEnsureState();
-  const mats = state.materials.filter(m => m && matIsUuid(m.id) && !m.deleted_at);
+  const mats = state.materials.filter(m => m && matIsUuid(m.id) && !m.deleted_at && !(typeof tierIsGlobalArticle === 'function' && tierIsGlobalArticle(m)));
   const matIds = new Set(mats.map(m => m.id));
   const rows = { materials: [], material_eans: [], bom_items: [], material_documents: [], material_document_items: [] };
 
@@ -558,6 +558,18 @@ function matOutboxFinalizeLocalDelete(id) {
 // Harte Fehler (z. B. 23505, 23503, 42501) werden NICHT gequeuet und sofort gemeldet.
 async function matMirrorSaveSingle(m, opts = {}) {
   if (!m || !matIsUuid(m.id)) return { ok: false, skipped: true };
+  // 3-Ebenen-Schutz: globale Artikel (user_id IS NULL / is_global = true) niemals direkt mutieren
+  if (typeof tierIsGlobalArticle === 'function' && tierIsGlobalArticle(m)) {
+    if (typeof tierSaveArticleOverride === 'function') {
+      const ovRes = await tierSaveArticleOverride(m.globalArticleId || m.id, {
+        aliasName: opts.aliasName !== undefined ? opts.aliasName : (m.globalName && m.name !== m.globalName ? m.name : undefined),
+        personalCategory: opts.personalCategory !== undefined ? opts.personalCategory : m.category,
+        minStock: opts.minStock !== undefined ? opts.minStock : m.min_stock
+      });
+      return { ok: ovRes.ok !== false, mode: 'user_article_settings', override: ovRes.override };
+    }
+    return { ok: false, hardError: true, code: '42501', userMessage: 'Globale Stammdaten sind schreibgeschützt. Änderungen werden als persönliches Override gespeichert.' };
+  }
   if (typeof matMirrorEnabled !== 'function' || !matMirrorEnabled()) return { ok: false, skipped: true };
   const cfg = typeof getSyncConfig === 'function' ? getSyncConfig() : {};
   if (!cfg || !cfg.syncKey) return { ok: false, skipped: true };
@@ -679,6 +691,9 @@ async function matMirrorSaveSingle(m, opts = {}) {
 // - Harter Fehler -> NICHT queuen, Aufrufer rollt lokal zurück
 async function matMirrorDeleteSingle(m) {
   if (!m || !matIsUuid(m.id)) return { ok: true, skipped: true };
+  if (typeof tierIsGlobalArticle === 'function' && tierIsGlobalArticle(m)) {
+    return { ok: false, hardError: true, code: '42501', userMessage: 'Globale Stammdaten können nicht gelöscht werden.' };
+  }
   if (typeof matMirrorEnabled !== 'function' || !matMirrorEnabled()) return { ok: true, skipped: true };
   const cfg = typeof getSyncConfig === 'function' ? getSyncConfig() : {};
   if (!cfg || !cfg.syncKey) return { ok: true, skipped: true };
@@ -1033,6 +1048,11 @@ async function matMirrorLookupByEan(rawEan) {
       const mRows = await mirrorRequest(cfg, 'GET', `materials?sync_key=eq.${sk}&barcode=in.${inList}&deleted_at=is.null&limit=1`, undefined, headers);
       if (Array.isArray(mRows) && mRows[0]) row = mRows[0];
     } catch (_) {}
+  }
+  // 3-Ebenen-Fallback: globalen Katalog (user_id IS NULL, is_global = true) lesen und mit Overrides mergen
+  if (!row && typeof tierLookupGlobalByBarcode === 'function') {
+    const globalMerged = await tierLookupGlobalByBarcode(clean);
+    if (globalMerged && globalMerged.id) return globalMerged;
   }
   if (!row || !row.id) return null;
   if (typeof matEnsureState === 'function') matEnsureState();

@@ -352,6 +352,13 @@ function matRename(m, newName, opts = {}) {
   const clean = String(newName || '').trim();
   if (!clean) return typeof t === 'function' ? t('mat.errNameEmpty') : 'Bitte einen Namen eingeben.';
   if (clean === m.name) return null;
+  // 3-Ebenen-Schutz: globale Stammdaten werden nie überschrieben – Alias in user_article_settings speichern
+  if (typeof tierIsGlobalArticle === 'function' && tierIsGlobalArticle(m)) {
+    if (typeof tierSaveArticleOverride === 'function') {
+      tierSaveArticleOverride(m.globalArticleId || m.id, { aliasName: clean });
+    }
+    return null;
+  }
   if (!opts.allowDuplicate) {
     const clash = matNameClash(clean, m.id);
     if (clash) {
