@@ -1310,7 +1310,7 @@ function generateAppIconDataUrl(size) {
   return canvas.toDataURL('image/png');
 }
 
-const APP_VERSION = 'v20261229-642';
+const APP_VERSION = 'v20261229-643';
 let appVersionStatus = 'checking'; // 'checking' | 'current' | 'outdated' | 'offline'
 let appRemoteVersion = '';
 let appVersionLastCheckMs = 0;
@@ -25589,9 +25589,9 @@ function refreshProfileWeightAutoSyncUI() {
       metaWrap.innerHTML = `
         <div class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/35 text-[10px] font-medium text-emerald-300">
           <span>●</span>
-          <span>${escapeHtml(metaText)}</span>
+          <span>${escapeHtmlAttr(metaText)}</span>
         </div>
-        <p class="text-[10px] text-zinc-500 mt-1">${escapeHtml(hintText)}</p>
+        <p class="text-[10px] text-zinc-500 mt-1">${escapeHtmlAttr(hintText)}</p>
       `;
       metaWrap.classList.remove('hidden');
     } else {
@@ -25700,9 +25700,9 @@ function renderProfileSettingsForm() {
         <div id="pf-weight-autosync-wrap" class="${isWeightAutoSynced ? '' : 'hidden'}">${isWeightAutoSynced ? `
           <div class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/35 text-[10px] font-medium text-emerald-300">
             <span>●</span>
-            <span>${escapeHtml(autoSyncMetaText)}</span>
+            <span>${escapeHtmlAttr(autoSyncMetaText)}</span>
           </div>
-          <p class="text-[10px] text-zinc-500 mt-1">${escapeHtml(autoSyncHintText)}</p>
+          <p class="text-[10px] text-zinc-500 mt-1">${escapeHtmlAttr(autoSyncHintText)}</p>
         ` : ''}</div>
         <div id="pf-preview" class="rounded-xl bg-zinc-950/80 border border-border px-3 py-2 text-[11px] text-zinc-400"></div>
         <p id="pf-weight-note" class="text-[10px] text-zinc-500${isWeightAutoSynced ? ' hidden' : ''}">Ein neues Gewicht wird als heutiger Eintrag gespeichert.</p>
