@@ -1310,7 +1310,7 @@ function generateAppIconDataUrl(size) {
   return canvas.toDataURL('image/png');
 }
 
-const APP_VERSION = 'v20261229-643';
+const APP_VERSION = 'v20261229-644';
 let appVersionStatus = 'checking'; // 'checking' | 'current' | 'outdated' | 'offline'
 let appRemoteVersion = '';
 let appVersionLastCheckMs = 0;
@@ -20946,6 +20946,7 @@ function closeShoppingListModal(fromPopState = false) {
     shoppingSuggestionsBlurTimer = null;
   }
   clearShoppingLongPress();
+  if (typeof closeShoppingJsonImportModal === 'function') closeShoppingJsonImportModal();
   shoppingListHistoryPushed = false;
   const overlay = document.getElementById('shoppingFullscreenOverlay');
   if (overlay) overlay.remove();
@@ -21228,6 +21229,10 @@ function openShoppingListModal() {
           <button type="button" onclick="copyShoppingListToClipboard()"
             class="flex-1 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-200 font-semibold text-xs inline-flex items-center justify-center gap-1.5 transition">
             ${uiIcon('copy', 'w-3.5 h-3.5')}<span>Kopieren</span>
+          </button>
+          <button type="button" onclick="openShoppingJsonImportModal()"
+            class="px-3 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-200 font-semibold text-xs inline-flex items-center justify-center gap-1.5 transition">
+            ${uiIcon('upload', 'w-3.5 h-3.5')}<span>JSON importieren</span>
           </button>
           ${doneItems.length > 0 ? `
             <button type="button" onclick="clearCheckedShoppingItems()"
