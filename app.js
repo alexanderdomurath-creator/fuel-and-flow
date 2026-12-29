@@ -1310,7 +1310,7 @@ function generateAppIconDataUrl(size) {
   return canvas.toDataURL('image/png');
 }
 
-const APP_VERSION = 'v20261229-626';
+const APP_VERSION = 'v20261229-627';
 let appVersionStatus = 'checking'; // 'checking' | 'current' | 'outdated' | 'offline'
 let appRemoteVersion = '';
 let appVersionLastCheckMs = 0;
@@ -12547,6 +12547,9 @@ function normalizeUserProfile(raw) {
   // Standardmäßig deaktiviert ("Ansicht ohne Nikotin"): nur explizites false zeigt Nikotin an
   const hideNicotine = src.hideNicotine !== false;
   const profileSaved = src.profileSaved === true;
+  const weightSource = src.weightSource === 'health_connect' ? 'health_connect' : '';
+  const weightSyncedAtRaw = typeof src.weightSyncedAt === 'string' ? src.weightSyncedAt.trim().slice(0, 10) : '';
+  const weightSyncedAt = /^\d{4}-\d{2}-\d{2}$/.test(weightSyncedAtRaw) ? weightSyncedAtRaw : '';
   return {
     name,
     sex,
@@ -12554,6 +12557,8 @@ function normalizeUserProfile(raw) {
     age,
     birthDate,
     weightKg,
+    weightSource,
+    weightSyncedAt,
     ageExplicit: hasExplicitAge,
     heightExplicit: hasExplicitHeight,
     sexExplicit: hasExplicitSex,
@@ -12613,7 +12618,29 @@ function getAppStreakDays() {
   }
 }
 
+function isProfileWeightAutoSynced(prof = null) {
+  const p = prof || getUserProfile();
+  return Boolean(p && p.weightSource === 'health_connect' && p.weightKg != null && Number.isFinite(Number(p.weightKg)) && Number(p.weightKg) > 0);
+}
+
+function formatHealthWeightSyncDate(dateStr) {
+  const clean = String(dateStr || '').trim().slice(0, 10);
+  const m = clean.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return clean;
+  const dt = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), 12, 0, 0);
+  const loc = typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE';
+  try {
+    return new Intl.DateTimeFormat(loc, { day: '2-digit', month: '2-digit', year: 'numeric' }).format(dt);
+  } catch (_) {
+    return clean;
+  }
+}
+
 function getLatestWeightKg() {
+  if (state && state.userProfile && state.userProfile.weightSource === 'health_connect') {
+    const pw = Number(state.userProfile.weightKg);
+    if (Number.isFinite(pw) && pw > 0) return pw;
+  }
   if (!Array.isArray(state.weightHistory) || state.weightHistory.length === 0) return 74.0;
   const sorted = [...state.weightHistory].sort((a, b) => a.date.localeCompare(b.date));
   const last = sorted[sorted.length - 1];
@@ -25282,9 +25309,65 @@ function openProfileModal() {
   openSettingsHub('profile');
 }
 
+function refreshProfileWeightAutoSyncUI() {
+  const inp = document.getElementById('pf-weight');
+  if (!inp) return;
+  const prof = getUserProfile();
+  const autoSynced = isProfileWeightAutoSynced(prof);
+  const val = autoSynced ? Number(prof.weightKg) : getLatestWeightKg();
+  inp.value = String(val);
+  inp.readOnly = autoSynced;
+  inp.disabled = autoSynced;
+  inp.classList.toggle('opacity-80', autoSynced);
+  inp.classList.toggle('cursor-not-allowed', autoSynced);
+  inp.classList.toggle('text-zinc-200', autoSynced);
+  const metaWrap = document.getElementById('pf-weight-autosync-wrap');
+  if (metaWrap) {
+    if (autoSynced) {
+      const dateStr = prof.weightSyncedAt ? formatHealthWeightSyncDate(prof.weightSyncedAt) : '';
+      const metaText = dateStr
+        ? (typeof t === 'function' ? t('profile.weight_autosync_meta', { date: dateStr }) : `Auto-Sync via Health Connect · Stand: ${dateStr}`)
+        : (typeof t === 'function' ? t('profile.weight_autosync_badge') : 'Auto-Sync via Health Connect');
+      const hintText = typeof t === 'function' ? t('profile.weight_autosync_hint') : 'Wird automatisch aus deinen Health-Daten aktualisiert.';
+      metaWrap.innerHTML = `
+        <div class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/35 text-[10px] font-medium text-emerald-300">
+          <span>●</span>
+          <span>${escapeHtml(metaText)}</span>
+        </div>
+        <p class="text-[10px] text-zinc-500 mt-1">${escapeHtml(hintText)}</p>
+      `;
+      metaWrap.classList.remove('hidden');
+    } else {
+      metaWrap.innerHTML = '';
+      metaWrap.classList.add('hidden');
+    }
+  }
+  const noteEl = document.getElementById('pf-weight-note');
+  if (noteEl) noteEl.classList.toggle('hidden', autoSynced);
+  if (typeof updateProfilePreview === 'function') updateProfilePreview();
+}
+
 function renderProfileSettingsForm() {
   const prof = getUserProfile();
+  const isWeightAutoSynced = isProfileWeightAutoSynced(prof);
+  const displayedWeight = isWeightAutoSynced ? Number(prof.weightKg) : getLatestWeightKg();
+  const autoSyncDateStr = (isWeightAutoSynced && prof.weightSyncedAt) ? formatHealthWeightSyncDate(prof.weightSyncedAt) : '';
+  const autoSyncMetaText = isWeightAutoSynced
+    ? (autoSyncDateStr
+      ? (typeof t === 'function' ? t('profile.weight_autosync_meta', { date: autoSyncDateStr }) : `Auto-Sync via Health Connect · Stand: ${autoSyncDateStr}`)
+      : (typeof t === 'function' ? t('profile.weight_autosync_badge') : 'Auto-Sync via Health Connect'))
+    : '';
+  const autoSyncHintText = isWeightAutoSynced
+    ? (typeof t === 'function' ? t('profile.weight_autosync_hint') : 'Wird automatisch aus deinen Health-Daten aktualisiert.')
+    : '';
   profileSexDraft = prof.sex;
+  if (typeof syncLatestWeightFromHealthMetrics === 'function') {
+    setTimeout(() => {
+      syncLatestWeightFromHealthMetrics().then((res) => {
+        if (res && document.getElementById('pf-weight')) refreshProfileWeightAutoSyncUI();
+      });
+    }, 0);
+  }
   profileGoalInitial = getProfileGoal();
   profileGoalDraft = profileGoalInitial;
   profileHideNicotineDraft = Boolean(prof.hideNicotine);
@@ -25350,15 +25433,22 @@ function renderProfileSettingsForm() {
           </div>
           <div>
             <label for="pf-weight" class="text-[10px] text-zinc-400">Gewicht aktuell (kg)</label>
-            <input id="pf-weight" type="number" inputmode="decimal" step="0.1" min="30" max="300" required value="${getLatestWeightKg()}" oninput="updateProfilePreview()" class="${inputCls}" />
+            <input id="pf-weight" type="number" inputmode="decimal" step="0.1" min="30" max="300" required value="${displayedWeight}" ${isWeightAutoSynced ? 'readonly disabled' : ''} oninput="updateProfilePreview()" class="${inputCls}${isWeightAutoSynced ? ' opacity-80 cursor-not-allowed text-zinc-200' : ''}" />
           </div>
           <div>
             <label for="pf-activity" class="text-[10px] text-zinc-400">Alltagsfaktor</label>
             <input id="pf-activity" type="number" inputmode="decimal" step="0.05" min="1.1" max="2.2" value="${prof.activityFactor}" oninput="highlightJobPresets('pf-act', Number(String(this.value).replace(',', '.')) || 0); updateProfilePreview()" class="${inputCls}" />
           </div>
         </div>
+        <div id="pf-weight-autosync-wrap" class="${isWeightAutoSynced ? '' : 'hidden'}">${isWeightAutoSynced ? `
+          <div class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/35 text-[10px] font-medium text-emerald-300">
+            <span>●</span>
+            <span>${escapeHtml(autoSyncMetaText)}</span>
+          </div>
+          <p class="text-[10px] text-zinc-500 mt-1">${escapeHtml(autoSyncHintText)}</p>
+        ` : ''}</div>
         <div id="pf-preview" class="rounded-xl bg-zinc-950/80 border border-border px-3 py-2 text-[11px] text-zinc-400"></div>
-        <p class="text-[10px] text-zinc-500">Ein neues Gewicht wird als heutiger Eintrag gespeichert.</p>
+        <p id="pf-weight-note" class="text-[10px] text-zinc-500${isWeightAutoSynced ? ' hidden' : ''}">Ein neues Gewicht wird als heutiger Eintrag gespeichert.</p>
       </div>
 
       <div class="rounded-2xl bg-zinc-900/75 border border-border p-3.5 space-y-2.5">
@@ -25492,10 +25582,16 @@ function removeProfilePhoto() {
 }
 
 function saveProfileModal() {
-  const weight = Number(String(document.getElementById('pf-weight')?.value || '').replace(',', '.'));
-  if (!weight || isNaN(weight) || weight < 30 || weight > 300) {
-    if (typeof showToast === 'function') showToast(typeof t === 'function' ? t('profile.invalidWeight') : 'Bitte ein gültiges Gewicht eingeben');
-    return;
+  const existingProf = getUserProfile();
+  const autoSyncedWeight = isProfileWeightAutoSynced(existingProf);
+  let rounded = existingProf.weightKg;
+  if (!autoSyncedWeight) {
+    const weight = Number(String(document.getElementById('pf-weight')?.value || '').replace(',', '.'));
+    if (!weight || isNaN(weight) || weight < 30 || weight > 300) {
+      if (typeof showToast === 'function') showToast(typeof t === 'function' ? t('profile.invalidWeight') : 'Bitte ein gültiges Gewicht eingeben');
+      return;
+    }
+    rounded = Math.round(weight * 10) / 10;
   }
   const selectedLangEl = document.getElementById('pf-language');
   if (selectedLangEl && (selectedLangEl.value === 'de' || selectedLangEl.value === 'en' || selectedLangEl.value === 'es')) {
@@ -25504,14 +25600,15 @@ function saveProfileModal() {
       setAppLanguage(selectedLangEl.value, { skipSave: true, skipToast: true, preserveModal: false });
     }
   }
-  const rounded = Math.round(weight * 10) / 10;
   state.userProfile = normalizeUserProfile({
-    ...getUserProfile(),
+    ...existingProf,
     name: document.getElementById('pf-name')?.value,
     sex: profileSexDraft,
     age: document.getElementById('pf-age')?.value,
     heightCm: document.getElementById('pf-height')?.value,
     weightKg: rounded,
+    weightSource: autoSyncedWeight ? 'health_connect' : existingProf.weightSource,
+    weightSyncedAt: autoSyncedWeight ? existingProf.weightSyncedAt : existingProf.weightSyncedAt,
     profileSaved: true,
     activityFactor: String(document.getElementById('pf-activity')?.value || '').replace(',', '.'),
     jobTitle: document.getElementById('pf-job')?.value,
@@ -25521,7 +25618,7 @@ function saveProfileModal() {
   });
   ensureValidSelectedHeatmapMetric();
   if (profileGoalDraft !== profileGoalInitial) state.calorieOffset = PROFILE_GOAL_OFFSETS[profileGoalDraft];
-  if (Math.abs(rounded - getLatestWeightKg()) >= 0.05 || state.weightHistory.length === 0) {
+  if (!autoSyncedWeight && (Math.abs(rounded - getLatestWeightKg()) >= 0.05 || state.weightHistory.length === 0)) {
     const today = getTodayStr();
     const prev = state.weightHistory.find(w => w.date === today) || {};
     state.weightHistory = state.weightHistory.filter(w => w.date !== today);
@@ -28626,6 +28723,101 @@ document.addEventListener('DOMContentLoaded', updateSyncWarnBanner);
 const _hcFetchedAt = {};
 let _hcSyncBusy = false;
 let _hcLastSuccessAt = null;
+let _hcWeightFetchedAt = 0;
+let _hcWeightSyncBusy = false;
+
+async function syncLatestWeightFromHealthMetrics({ force = false } = {}) {
+  const cfg = typeof getSyncConfig === 'function' ? getSyncConfig() : null;
+  if (!cfg || !cfg.url || !cfg.anonKey || !cfg.syncKey) return false;
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return false;
+
+  const now = Date.now();
+  if (!force && _hcWeightFetchedAt && (now - _hcWeightFetchedAt < 60000)) {
+    return false;
+  }
+  if (_hcWeightSyncBusy && !force) return false;
+
+  _hcWeightSyncBusy = true;
+  try {
+    const base = cfg.url.replace(/\/$/, '');
+    const query = `sync_key=eq.${encodeURIComponent(cfg.syncKey)}&weight_kg=not.is.null&weight_kg=gt.0&order=date.desc&limit=1&select=date,weight_kg,body_fat_pct,muscle_mass_kg,updated_at`;
+    const res = await fetchSyncWithTimeout(`${base}/rest/v1/daily_health_metrics?${query}`, {
+      method: 'GET',
+      headers: buildSyncHeaders(cfg)
+    });
+    if (!res.ok) return false;
+
+    const rawRows = await res.json();
+    _hcWeightFetchedAt = Date.now();
+    if (!Array.isArray(rawRows) || rawRows.length === 0) return false;
+
+    const row = rawRows[0];
+    if (!row || !row.date || row.weight_kg == null) return false;
+    const rawWeight = Number(row.weight_kg);
+    if (!Number.isFinite(rawWeight) || rawWeight <= 0) return false;
+    const profileWeight = (rawWeight >= 30 && rawWeight <= 300)
+      ? Math.round(rawWeight * 10) / 10
+      : null;
+    if (profileWeight == null) return false;
+
+    const cleanDate = String(row.date).slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(cleanDate)) return false;
+
+    const normalizedRow = {
+      date: cleanDate,
+      weight_kg: rawWeight,
+      body_fat_pct: row.body_fat_pct != null && Number.isFinite(Number(row.body_fat_pct)) ? Number(row.body_fat_pct) : null,
+      muscle_mass_kg: row.muscle_mass_kg != null && Number.isFinite(Number(row.muscle_mass_kg)) ? Number(row.muscle_mass_kg) : null,
+      updated_at: row.updated_at || null
+    };
+
+    if (!state.healthMetrics || typeof state.healthMetrics !== 'object' || Array.isArray(state.healthMetrics)) {
+      state.healthMetrics = {};
+    }
+    const prevHm = state.healthMetrics[cleanDate];
+    let changed = false;
+    if (!prevHm || typeof prevHm !== 'object') {
+      state.healthMetrics[cleanDate] = { ...normalizedRow };
+      changed = true;
+    } else if (prevHm.weight_kg !== rawWeight) {
+      state.healthMetrics[cleanDate] = {
+        ...prevHm,
+        weight_kg: rawWeight,
+        body_fat_pct: normalizedRow.body_fat_pct != null ? normalizedRow.body_fat_pct : (prevHm.body_fat_pct ?? null),
+        muscle_mass_kg: normalizedRow.muscle_mass_kg != null ? normalizedRow.muscle_mass_kg : (prevHm.muscle_mass_kg ?? null),
+        updated_at: normalizedRow.updated_at || prevHm.updated_at || null
+      };
+      changed = true;
+    }
+
+    if (applyHealthMetricsToWeightHistory([normalizedRow])) changed = true;
+
+    const prevProf = getUserProfile();
+    const profChanged = prevProf.weightKg !== profileWeight
+      || prevProf.weightSource !== 'health_connect'
+      || prevProf.weightSyncedAt !== cleanDate;
+    if (profChanged) {
+      state.userProfile = normalizeUserProfile({
+        ...prevProf,
+        weightKg: profileWeight,
+        weightSource: 'health_connect',
+        weightSyncedAt: cleanDate
+      });
+      changed = true;
+    }
+
+    if (changed) {
+      saveState();
+      if (document.getElementById('pf-weight')) refreshProfileWeightAutoSyncUI();
+      render();
+    }
+    return true;
+  } catch (_) {
+    return false;
+  } finally {
+    _hcWeightSyncBusy = false;
+  }
+}
 
 function getHealthMetricsForDate(dateStr) {
   const map = (state && state.healthMetrics && typeof state.healthMetrics === 'object') ? state.healthMetrics : {};
@@ -28772,6 +28964,9 @@ async function syncHealthMetricsFromCloud({ dateStr = null, daysBack = 14, force
     });
 
     if (applyHealthMetricsToWeightHistory(rows)) changed = true;
+    if (force && typeof syncLatestWeightFromHealthMetrics === 'function') {
+      syncLatestWeightFromHealthMetrics({ force: true });
+    }
 
     if (changed) {
       saveState();
@@ -29430,6 +29625,7 @@ document.addEventListener('DOMContentLoaded', () => {
   }
   setTimeout(() => {
     syncHealthMetricsFromCloud({ daysBack: 14 });
+    syncLatestWeightFromHealthMetrics();
     syncTimelineVisitsFromCloud();
     maybeRunFirstStartOnboarding();
   }, 350);
@@ -33329,6 +33525,7 @@ document.addEventListener('visibilitychange', () => {
     checkSmartReminders();
     pullStateFromCloud();
     syncHealthMetricsFromCloud({ daysBack: 14 });
+    syncLatestWeightFromHealthMetrics();
   } else if (hasPendingLocalPush && !isAppOffline()) {
     clearTimeout(syncTimer);
     pushStateToCloud(true);
@@ -33339,6 +33536,7 @@ window.addEventListener('focus', () => {
   syncTodaySelectionIfRollover();
   pullStateFromCloud();
   syncHealthMetricsFromCloud({ daysBack: 14 });
+  syncLatestWeightFromHealthMetrics();
 });
 window.addEventListener('online', () => {
   syncRetryAttempt = 0;
@@ -33347,6 +33545,7 @@ window.addEventListener('online', () => {
   // Immer zuerst Pull -> Merge -> Push, damit parallele Offline-Änderungen beider Geräte verschmolzen werden
   syncNowWithMerge();
   syncHealthMetricsFromCloud({ daysBack: 14 });
+  syncLatestWeightFromHealthMetrics({ force: true });
 });
 window.addEventListener('offline', () => {
   const cnt = syncMeta.pendingCount;
