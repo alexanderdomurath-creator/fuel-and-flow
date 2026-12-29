@@ -1941,15 +1941,14 @@ function matRenderDirectory() {
           </select>
           ${typeof openBarcodeModal === 'function' ? `<button type="button" onclick="openBarcodeModal('material_jump')" title="Barcode scannen &amp; direkt öffnen" aria-label="Barcode scannen"
             class="shrink-0 min-h-[42px] min-w-[42px] px-3 py-2 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/35 text-cyan-300 text-xs font-semibold flex items-center justify-center gap-1 transition">${uiIcon('barcode', 'w-4 h-4')}</button>` : ''}
-          ${tools.length ? `<button type="button" onclick="matToolsOpen = !matToolsOpen; render()" aria-expanded="${matToolsOpen}" title="${typeof t === 'function' ? t('mat.toolsTitle') : 'Kategorien &amp; Werkzeuge'}"
-            class="shrink-0 min-h-[42px] min-w-[42px] px-3 py-2 rounded-xl border text-xs font-semibold flex items-center justify-center transition ${matToolsOpen ? 'bg-cyan-500/15 border-cyan-500/40 text-cyan-300' : 'bg-card border-border text-zinc-300 hover:text-white'}">${uiIcon('wrench', 'w-4 h-4')}</button>` : ''}
+          ${typeof invSetTab === 'function' ? `<button type="button" onclick="invSetTab('maintenance')" title="${typeof t === 'function' ? t('lg.maintBtnTitle') : 'Wartung &amp; Datenpflege'}" aria-label="${typeof t === 'function' ? t('lg.maintBtnAria') : 'Wartung &amp; Datenpflege öffnen'}"
+            class="shrink-0 min-h-[42px] min-w-[42px] px-3 py-2 rounded-xl bg-card border border-border text-zinc-300 hover:text-white text-xs font-semibold flex items-center justify-center transition">${uiIcon('wrench', 'w-4 h-4')}</button>` : ''}
         </div>
       </div>
       <div class="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1 -mx-1 px-1 flex-nowrap">
         ${chip('all', typeof t === 'function' ? t('mat.fltAll') : 'Vorrat')}${chip('food', typeof t === 'function' ? t('mat.fltFood') : 'Lebensmittel')}${chip('supplement', suppLabel)}${chip('pharmacy', phLabel, 'pharmacy')}${chip('stock', typeof t === 'function' ? t('mat.fltStock') : 'Mit Bestand')}${chip('low', typeof t === 'function' ? t('mat.fltLow') : 'Niedrig')}${chip('noprice', typeof t === 'function' ? t('mat.fltNoPrice') : 'Ohne Preis')}${chip('recipe', typeof t === 'function' ? t('mat.fltRecipe') : 'Rezepte')}${chip('nonutr', typeof t === 'function' ? t('mat.fltNoNutr') : 'Ohne Nährwerte')}${chip('nobarcode', typeof t === 'function' ? t('mat.fltNoBarcode') : 'Ohne Barcode')}${chip('archived', archivedCnt ? `${typeof t === 'function' ? t('mat.fltArchived') : 'Archiv'} (${archivedCnt})` : (typeof t === 'function' ? t('mat.fltArchived') : 'Archiv'))}${chip('trash', trashCnt ? `${typeof t === 'function' ? t('mat.btnTrash') : 'Papierkorb'} (${trashCnt})` : (typeof t === 'function' ? t('mat.btnTrash') : 'Papierkorb'), 'danger')}
       </div>
       ${typeof phDirectoryHeaderHtml === 'function' ? phDirectoryHeaderHtml(matDirFilter) : ''}
-      ${matToolsOpen && tools.length ? `<div class="rounded-xl bg-card border border-border p-3.5 sm:p-4 space-y-2.5">${tools.join('')}</div>` : ''}
       ${matDirFilter === 'noprice' && typeof matPriceBatchOpen === 'function' ? `<button type="button" onclick="matPriceBatchOpen()" class="w-full min-h-[42px] py-2.5 px-4 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/35 text-cyan-300 text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition">${uiIcon('euro', 'w-4 h-4')}<span>${typeof t === 'function' ? t('mat.btnMassValuation') : 'KI-Preisermittlung &amp; Plausibilität (Massenfunktion)'}</span></button>` : ''}
       <div id="matDirCount" class="text-xs text-slate-400 px-1">${matDirCountText()}</div>
       <div class="w-full lg:rounded-xl lg:bg-zinc-900/60 lg:border lg:border-border lg:overflow-hidden">
@@ -2809,6 +2808,7 @@ function matRenderStatus() {
       <div class="flex gap-2">
         ${ok ? '' : `<button type="button" onclick="matUiMigrate()" class="flex-1 py-2 rounded-xl bg-cyan-500 text-zinc-950 text-[11px] font-semibold">${typeof t === 'function' ? t('mat.btnMigrateNow') : 'Jetzt migrieren'}</button>`}
         <button type="button" onclick="matOpenDirectory()" class="flex-1 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-border text-zinc-200 text-[11px] font-semibold">${typeof t === 'function' ? t('mat.btnOpenDir') : 'Verzeichnis öffnen'}</button>
+        ${typeof invOpenMaintenance === 'function' ? `<button type="button" onclick="invOpenMaintenance()" class="flex-1 py-2 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/35 text-cyan-300 text-[11px] font-semibold">${typeof t === 'function' ? t('lg.tabMaint') : 'Wartung'}</button>` : ''}
         <button type="button" onclick="matDownloadBackup()" class="flex-1 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-border text-zinc-200 text-[11px] font-semibold">${typeof t === 'function' ? t('mat.btnDownloadBackup') : 'Backup herunterladen'}</button>
       </div>
     </div>`;

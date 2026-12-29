@@ -1051,8 +1051,10 @@ function renderInventoryTab() {
     <button type="button" onclick="invSetTab('${id}')"
       class="flex-1 whitespace-nowrap px-3 py-2 rounded-xl text-sm font-semibold transition ${invTab === id ? 'bg-cyan-500 text-zinc-950 shadow-sm' : 'text-zinc-400 hover:text-white'}">${label}</button>`;
   let body;
+  const maintStats = typeof invMaintStats === 'function' ? invMaintStats() : { totalOpen: 0 };
   if (invTab === 'stats') body = invRenderReport();
   else if (invTab === 'docs') body = invRenderDocs();
+  else if (invTab === 'maintenance') body = invRenderMaintenance();
   else if (invTab === 'assets' && typeof saRenderAssetsTab === 'function') body = saRenderAssetsTab();
   else body = typeof matRenderDirectory === 'function' ? matRenderDirectory() : invRenderStock();
   // Im Tab scrollt die ganze Seite – keine verschachtelten Scrollbereiche wie im früheren Modal
@@ -1076,6 +1078,12 @@ function renderInventoryTab() {
             <span class="font-semibold text-white">${invEur(k.stockValue)}</span>
             <span class="whitespace-nowrap">${typeof t === 'function' ? t('lg.perDayShort', { val: invEur(k.perDay) }) : `· Ø ${invEur(k.perDay)}/Tag`}</span>
           </div>
+          <button type="button" onclick="invSetTab(invTab === 'maintenance' ? 'stock' : 'maintenance')" aria-label="${typeof t === 'function' ? t('lg.maintBtnAria') : 'Wartung &amp; Datenpflege öffnen'}" title="${typeof t === 'function' ? t('lg.maintBtnTitle') : 'Wartung &amp; Datenpflege'}" aria-pressed="${invTab === 'maintenance' ? 'true' : 'false'}"
+            class="relative shrink-0 h-9 px-2.5 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 transition ${invTab === 'maintenance' ? 'bg-cyan-500 border-cyan-400 text-zinc-950 shadow-sm' : 'bg-card hover:bg-cardHover border-border text-zinc-200 hover:text-white'}">
+            ${uiIcon('wrench', 'w-4 h-4')}
+            <span class="hidden sm:inline">${typeof t === 'function' ? t('lg.tabMaint') : 'Wartung'}</span>
+            ${maintStats.totalOpen > 0 ? `<span class="px-1.5 py-0.5 rounded-full text-[10px] font-bold leading-none tabular-nums ${invTab === 'maintenance' ? 'bg-zinc-950/20 text-zinc-950' : 'bg-amber-500/20 text-amber-300 border border-amber-500/35'}">${maintStats.totalOpen > 99 ? '99+' : maintStats.totalOpen}</span>` : ''}
+          </button>
           <div id="invActionMenuWrap" class="relative shrink-0">
             <button id="invActionMenuBtn" type="button" onclick="invToggleActionMenu(event)" aria-label="${typeof t === 'function' ? t('lg.actionsAria') : 'Lager-Aktionen'}" title="${typeof t === 'function' ? t('lg.actionsTitle') : 'Aktionen'}" aria-haspopup="menu" aria-expanded="false"
               class="w-9 h-9 rounded-xl bg-card hover:bg-cardHover border border-border text-zinc-200 hover:text-white inline-flex items-center justify-center transition">
@@ -2472,6 +2480,365 @@ function invRenderReport() {
       </div>
       ${kpiStrip}
       ${body}
+    </div>`;
+}
+
+
+// =====================================================================
+// Zentrale Wartungs- & Datenpflege-Ansicht (2-Tap-Einstieg)
+// Bündelt alle Stamm-, Qualitäts-, Bereinigungs- und Massenpflege-Tools
+// an einem Ort mit kompakten Status-Badges.
+// =====================================================================
+function invOpenMaintenance() {
+  if (typeof invEnabled === 'function' && !invEnabled()) {
+    if (typeof showToast === 'function') showToast(typeof t === 'function' ? t('lg.invDisabled') : 'Die Warenwirtschaft ist deaktiviert.');
+    return;
+  }
+  if (typeof closeModal === 'function') { try { closeModal(); } catch (_) {} }
+  invSetTab('maintenance');
+}
+
+function invMaintJumpToFilter(filterId) {
+  if (typeof matDirFilter !== 'undefined') matDirFilter = filterId || 'all';
+  invSetTab('stock');
+}
+
+function invMaintOpenOverview() {
+  invOverviewOpen = true;
+  if (typeof invOpenCategoryModal === 'function' && !Object.keys(state.inventory || {}).length) {
+    invOpenCategoryModal();
+    return;
+  }
+  const body = document.getElementById('invMaintOverviewHost');
+  if (body) {
+    body.classList.toggle('hidden');
+    if (!body.classList.contains('hidden')) body.innerHTML = invRenderOverview();
+    return;
+  }
+  invSetTab('stock');
+}
+
+function invMaintCountMissingArticleNos() {
+  if (!state || !Array.isArray(state.materials)) return 0;
+  const norm = typeof matNormalizeArticleNo === 'function' ? matNormalizeArticleNo : (v => { const n = Number(v); return Number.isInteger(n) && n > 0 ? n : null; });
+  const used = new Set();
+  let missing = 0;
+  state.materials.forEach(m => {
+    if (!m || m._awaitingServerArticleNo || (m._syncStatus === 'pending' && m.articleNo === null)) return;
+    const n = norm(m.articleNo ?? m.article_no);
+    if (n === null || used.has(n)) missing++;
+    else used.add(n);
+  });
+  return missing;
+}
+
+function invMaintCountOrphans() {
+  if (!state || !state.inventory || typeof state.inventory !== 'object') return 0;
+  const slugFn = typeof matSlug === 'function' ? matSlug : (s => String(s || '').toLowerCase());
+  const usedKeys = new Set();
+  const mergedSlugs = new Set();
+  (state.materials || []).forEach(m => {
+    if (!m) return;
+    if (m.invKey) usedKeys.add(m.invKey);
+    if (m.materialType === 'RAW' && m.name) {
+      usedKeys.add(slugFn(m.name));
+      (m.aliases || []).forEach(a => { if (a) mergedSlugs.add(a); });
+    }
+  });
+  let count = 0;
+  Object.keys(state.inventory).forEach(k => {
+    if (usedKeys.has(k)) return;
+    const it = state.inventory[k];
+    if (!it || Number(it.currentGrams) > 0) return;
+    if (!mergedSlugs.has(slugFn(it.name || k))) return;
+    count++;
+  });
+  return count;
+}
+
+async function invMaintFixArticleNos() {
+  const missing = invMaintCountMissingArticleNos();
+  if (!missing) {
+    if (typeof showToast === 'function') showToast(typeof t === 'function' ? t('lg.maintArtNoOk') : 'Alle Artikelnummern sind vollständig.');
+    return;
+  }
+  const ok = typeof showConfirmDialogAsync === 'function'
+    ? await showConfirmDialogAsync({
+        title: typeof t === 'function' ? t('lg.maintArtNoConfirmTitle') : 'Fehlende Artikelnummern zuweisen?',
+        message: typeof t === 'function' ? t('lg.maintArtNoConfirmMsg', { n: missing }) : `Für ${missing} Materialien ohne gültige article_no werden neue, eindeutige Nummern vergeben. Bestehende Nummern bleiben unverändert.`,
+        confirmLabel: typeof t === 'function' ? t('lg.maintArtNoFix') : 'Jetzt zuweisen'
+      })
+    : true;
+  if (!ok) return;
+  if (typeof matEnsureArticleNos === 'function') matEnsureArticleNos(state);
+  if (typeof saveState === 'function') saveState();
+  if (typeof showToast === 'function') showToast(typeof t === 'function' ? t('lg.maintArtNoDone', { n: missing }) : `${missing} Artikelnummern zugewiesen.`);
+  render();
+}
+
+async function invMaintCleanupOrphans() {
+  const n = invMaintCountOrphans();
+  if (!n) {
+    if (typeof showToast === 'function') showToast(typeof t === 'function' ? t('lg.maintOrphansOk') : 'Keine verwaisten Reste vorhanden.');
+    return;
+  }
+  const ok = typeof showConfirmDialogAsync === 'function'
+    ? await showConfirmDialogAsync({
+        title: typeof t === 'function' ? t('lg.maintOrphansConfirmTitle') : 'Verwaiste Lagerreste bereinigen?',
+        message: typeof t === 'function' ? t('lg.maintOrphansConfirmMsg', { n }) : `${n} leere, verwaiste Alt-Einträge (0 Bestand, bereits zusammengeführt) werden entfernt.`,
+        confirmLabel: typeof t === 'function' ? t('lg.btnReset') : 'Bereinigen'
+      })
+    : true;
+  if (!ok) return;
+  if (typeof matCleanupOrphanInv === 'function') matCleanupOrphanInv(state);
+  if (typeof saveState === 'function') saveState();
+  if (typeof showToast === 'function') showToast(typeof t === 'function' ? t('lg.maintOrphansDone', { n }) : `${n} verwaiste Einträge bereinigt.`);
+  render();
+}
+
+function invMaintStats() {
+  const invList = Object.values((state && state.inventory) || {});
+  const activeInv = invList.filter(it => it && (typeof invIsActiveItem !== 'function' || invIsActiveItem(it)));
+  const catsCount = (typeof invSyncCategories === 'function' ? invSyncCategories() : []).length;
+  const noCat = activeInv.filter(it => !it.cat && !it.category).length;
+  const missingArtNo = invMaintCountMissingArticleNos();
+  const orphans = invMaintCountOrphans();
+  const unvalued = typeof invUnvaluedItems === 'function' ? invUnvaluedItems().length : 0;
+  const priceUnvalued = typeof matPriceListUnvalued === 'function' ? matPriceListUnvalued().length : unvalued;
+  const priceMissingApprox = typeof matPriceMissing === 'function' ? matPriceMissing(true).length : 0;
+  const missingEan = typeof matEanMissing === 'function' ? matEanMissing().length : 0;
+  const missingNutr = typeof matNutrMissing === 'function' ? matNutrMissing().length : 0;
+  const dupes = typeof mdFindDuplicates === 'function' ? mdFindDuplicates().length : 0;
+  const recipeGaps = typeof mcFindGaps === 'function' ? mcFindGaps().length : 0;
+  const phStats = typeof phPharmacyStats === 'function' ? phPharmacyStats() : { meds: 0, supps: 0, expired: 0, soon: 0, reorder: 0, alerts: 0 };
+  const lowStock = activeInv.filter(it => Number(it.minThresholdGrams) > 0 && Number(it.currentGrams) <= Number(it.minThresholdGrams)).length;
+  const archived = invList.filter(it => it && it.archived === true && it.is_deleted !== true).length;
+  const trash = invList.filter(it => it && it.is_deleted === true).length;
+  const schemaV = Number(state && state.schemaVersion) || 1;
+  const schemaPending = typeof MAT_SCHEMA_VERSION !== 'undefined' && schemaV < MAT_SCHEMA_VERSION;
+  const matCount = Array.isArray(state && state.materials) ? state.materials.length : 0;
+  const totalOpen = missingArtNo + orphans + dupes + recipeGaps + missingEan + missingNutr + unvalued + phStats.alerts + (schemaPending ? 1 : 0);
+  return {
+    catsCount, noCat, missingArtNo, orphans, unvalued, priceUnvalued, priceMissingApprox,
+    missingEan, missingNutr, dupes, recipeGaps, phStats, lowStock, archived, trash,
+    schemaV, schemaPending, matCount, totalOpen
+  };
+}
+
+function invMaintCardHtml({ icon, title, desc, badge, badgeTone = 'muted', onclick, disabled = false, rightLabel = '' }) {
+  const toneCls = {
+    warn: 'bg-amber-500/15 border-amber-500/35 text-amber-300',
+    danger: 'bg-rose-500/15 border-rose-500/35 text-rose-300',
+    ok: 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300',
+    info: 'bg-cyan-500/15 border-cyan-500/35 text-cyan-300',
+    muted: 'bg-zinc-900 border-border text-zinc-400'
+  }[badgeTone] || 'bg-zinc-900 border-border text-zinc-400';
+  return `
+    <button type="button" onclick="${onclick}" ${disabled ? 'disabled' : ''}
+      class="w-full text-left rounded-2xl bg-card hover:bg-cardHover disabled:opacity-50 border border-border p-3.5 flex items-center gap-3 transition">
+      <span class="w-9 h-9 shrink-0 rounded-xl bg-zinc-900 border border-border flex items-center justify-center text-cyan-400">${uiIcon(icon, 'w-4 h-4')}</span>
+      <span class="min-w-0 flex-1">
+        <span class="flex items-center gap-2 flex-wrap">
+          <span class="text-sm font-semibold text-white leading-tight">${title}</span>
+          ${badge ? `<span class="px-1.5 py-0.5 rounded-md border text-[10px] font-semibold leading-none whitespace-nowrap ${toneCls}">${badge}</span>` : ''}
+        </span>
+        <span class="block text-[11px] text-zinc-400 leading-snug mt-0.5">${desc}</span>
+      </span>
+      <span class="shrink-0 inline-flex items-center gap-1 text-[11px] font-semibold text-zinc-400">
+        ${rightLabel ? `<span class="hidden sm:inline">${rightLabel}</span>` : ''}
+        ${uiIcon('chevron', 'w-4 h-4')}
+      </span>
+    </button>`;
+}
+
+function invRenderMaintenance() {
+  const s = invMaintStats();
+  const _t = (k, p, fb) => typeof t === 'function' ? t(k, p) : fb;
+  const section = (title, items) => {
+    const html = items.filter(Boolean).join('');
+    if (!html) return '';
+    return `
+      <section class="space-y-2">
+        <h3 class="text-[11px] font-bold uppercase tracking-wider text-zinc-400 px-1">${title}</h3>
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-2">${html}</div>
+      </section>`;
+  };
+
+  const masterCards = [
+    invMaintCardHtml({
+      icon: 'folder',
+      title: _t('lg.maintCats', null, 'Kategorien verwalten'),
+      desc: _t('lg.maintCatsDesc', null, 'Eigene &amp; eingebaute Kategorien, Farben und Symbole pflegen.'),
+      badge: s.noCat > 0 ? _t('lg.maintNoCatsMissing', { n: s.noCat }, `${s.noCat} ohne Kategorie`) : _t('lg.maintCatsBadge', { n: s.catsCount }, `${s.catsCount} Kat.`),
+      badgeTone: s.noCat > 0 ? 'info' : 'muted',
+      onclick: 'invOpenCategoryModal()'
+    }),
+    invMaintCardHtml({
+      icon: 'box',
+      title: _t('lg.maintOverview', null, 'Bestand nach Kategorie'),
+      desc: _t('lg.maintOverviewDesc', null, 'Verteilung nach Wert oder Menge als Übersicht öffnen.'),
+      badge: s.catsCount ? _t('lg.maintCatsBadge', { n: s.catsCount }, `${s.catsCount} Kat.`) : '',
+      badgeTone: 'muted',
+      onclick: 'invMaintOpenOverview()'
+    }),
+    typeof matStartEanCreate === 'function' ? invMaintCardHtml({
+      icon: 'camera',
+      title: _t('lg.maintEanCreate', null, 'Artikel per EAN anlegen'),
+      desc: _t('lg.maintEanCreateDesc', null, 'Neuen Stammsatz direkt über Barcode oder Suche erfassen.'),
+      onclick: 'matStartEanCreate()'
+    }) : '',
+    invMaintCardHtml({
+      icon: 'tag',
+      title: _t('lg.maintArtNo', null, 'Artikelnummern (article_no)'),
+      desc: _t('lg.maintArtNoDesc', null, 'Fehlende oder kollidierende Nummern deterministisch vergeben.'),
+      badge: s.missingArtNo > 0 ? _t('lg.maintArtNoMiss', { n: s.missingArtNo }, `${s.missingArtNo} fehlen`) : _t('lg.maintArtNoOk', null, 'Vollständig'),
+      badgeTone: s.missingArtNo > 0 ? 'warn' : 'ok',
+      rightLabel: s.missingArtNo > 0 ? _t('lg.maintArtNoFix', null, 'Jetzt zuweisen') : '',
+      onclick: 'invMaintFixArticleNos()'
+    })
+  ];
+
+  const qualityCards = [
+    typeof mdOpen === 'function' ? invMaintCardHtml({
+      icon: 'search',
+      title: _t('lg.maintDupes', null, 'Dubletten prüfen'),
+      desc: _t('lg.maintDupesDesc', null, 'Ähnliche Rohwaren lokal vergleichen und sauber zusammenführen.'),
+      badge: s.dupes > 0 ? _t('lg.maintBadgePairs', { n: s.dupes }, `${s.dupes} Paare`) : _t('lg.maintDone', null, 'OK'),
+      badgeTone: s.dupes > 0 ? 'warn' : 'ok',
+      onclick: 'mdOpen()'
+    }) : '',
+    typeof mdOpenHarmonize === 'function' ? invMaintCardHtml({
+      icon: 'link',
+      title: _t('lg.maintHarmonize', null, 'Artikel harmonisieren'),
+      desc: _t('lg.maintHarmonizeDesc', null, 'Zwei Artikel gezielt zusammenlegen (Verlauf &amp; Alias bleiben erhalten).'),
+      onclick: 'mdOpenHarmonize()'
+    }) : '',
+    typeof mcOpen === 'function' ? invMaintCardHtml({
+      icon: 'receipt',
+      title: _t('lg.maintRecipeCheck', null, 'Rezept-Stammsätze prüfen'),
+      desc: _t('lg.maintRecipeCheckDesc', null, 'Fehlende Rohwaren-Stammsätze oder Lagerartikel für Rezepte finden.'),
+      badge: s.recipeGaps > 0 ? _t('lg.maintBadgeGaps', { n: s.recipeGaps }, `${s.recipeGaps} Lücken`) : _t('lg.maintDone', null, 'OK'),
+      badgeTone: s.recipeGaps > 0 ? 'warn' : 'ok',
+      onclick: 'mcOpen()'
+    }) : '',
+    typeof matEanOpenBatch === 'function' ? invMaintCardHtml({
+      icon: 'barcode',
+      title: _t('lg.maintEanBatch', null, 'Fehlende Barcodes (EAN) suchen'),
+      desc: _t('lg.maintEanBatchDesc', null, 'Produkte ohne EAN in Stapelverarbeitung abgleichen.'),
+      badge: s.missingEan > 0 ? _t('lg.maintBadgeMissing', { n: s.missingEan }, `${s.missingEan} fehlen`) : _t('lg.maintDone', null, 'OK'),
+      badgeTone: s.missingEan > 0 ? 'info' : 'ok',
+      onclick: 'matEanOpenBatch()'
+    }) : '',
+    typeof matNutrFillRun === 'function' ? invMaintCardHtml({
+      icon: 'sparkles',
+      title: _t('lg.maintNutrFill', null, 'Fehlende Nährwerte per KI ergänzen'),
+      desc: _t('lg.maintNutrFillDesc', null, 'Lebensmittel ohne Makros automatisch vervollständigen.'),
+      badge: s.missingNutr > 0 ? _t('lg.maintBadgeMissing', { n: s.missingNutr }, `${s.missingNutr} fehlen`) : _t('lg.maintDone', null, 'OK'),
+      badgeTone: s.missingNutr > 0 ? 'info' : 'ok',
+      disabled: typeof matNutrBusy !== 'undefined' && !!matNutrBusy,
+      onclick: 'matNutrFillRun(false)'
+    }) : '',
+    s.phStats.meds > 0 || s.phStats.alerts > 0 ? invMaintCardHtml({
+      icon: 'pill',
+      title: _t('lg.maintPharm', null, 'Hausapotheke &amp; Ablaufdaten'),
+      desc: _t('lg.maintPharmDesc', null, 'Abgelaufene, bald ablaufende oder nachzubestellende Medikamente.'),
+      badge: s.phStats.alerts > 0 ? _t('lg.maintPharmAlert', { n: s.phStats.alerts }, `${s.phStats.alerts} Hinweise`) : _t('lg.maintPharmOk', null, 'Keine Warnungen'),
+      badgeTone: s.phStats.expired > 0 ? 'danger' : (s.phStats.alerts > 0 ? 'warn' : 'ok'),
+      onclick: "invMaintJumpToFilter('pharmacy')"
+    }) : ''
+  ];
+
+  const cleanupCards = [
+    typeof matPriceBatchOpen === 'function' ? invMaintCardHtml({
+      icon: 'euro',
+      title: _t('lg.maintPriceBatch', null, 'KI-Preisermittlung &amp; Plausibilität'),
+      desc: _t('lg.maintPriceBatchDesc', null, 'Unbewertete oder auffällige Preise im Stapel prüfen und setzen.'),
+      badge: s.priceUnvalued > 0 ? _t('lg.maintBadgeOpen', { n: s.priceUnvalued }, `${s.priceUnvalued} offen`) : _t('lg.maintDone', null, 'OK'),
+      badgeTone: s.priceUnvalued > 0 ? 'info' : 'ok',
+      onclick: 'matPriceBatchOpen()'
+    }) : '',
+    typeof matPriceFillRun === 'function' && s.priceMissingApprox > 0 ? invMaintCardHtml({
+      icon: 'euro',
+      title: _t('lg.maintPriceApprox', null, 'Schnelle Näherungspreise'),
+      desc: _t('lg.maintPriceApproxDesc', null, 'Schätzpreise (≈) für Rezepte ohne echten Bon-Preis ergänzen.'),
+      badge: s.priceMissingApprox > 0 ? _t('lg.maintBadgeMissing', { n: s.priceMissingApprox }, `${s.priceMissingApprox} fehlen`) : _t('lg.maintDone', null, 'OK'),
+      badgeTone: 'muted',
+      disabled: typeof matPriceBusy !== 'undefined' && !!matPriceBusy,
+      onclick: 'matPriceFillRun(true)'
+    }) : '',
+    typeof invOpenBackfill === 'function' && s.unvalued > 0 ? invMaintCardHtml({
+      icon: 'euro',
+      title: _t('lg.maintBackfill', null, 'Unbewertete Artikel bewerten'),
+      desc: _t('lg.maintBackfillDesc', null, 'Fehlende Bestandswerte nachträglich erfassen.'),
+      badge: _t('lg.maintBadgeOpen', { n: s.unvalued }, `${s.unvalued} offen`),
+      badgeTone: 'warn',
+      onclick: 'invOpenBackfill()'
+    }) : '',
+    typeof invLowStockToShoppingList === 'function' ? invMaintCardHtml({
+      icon: 'cart',
+      title: _t('lg.maintLowShop', null, 'Niedrigen Bestand auf Einkaufsliste'),
+      desc: _t('lg.maintLowShopDesc', null, 'Alle Artikel unter Mindestbestand auf die Einkaufsliste setzen.'),
+      badge: s.lowStock > 0 ? _t('lg.maintBadgeLow', { n: s.lowStock }, `${s.lowStock} niedrig`) : _t('lg.maintDone', null, 'OK'),
+      badgeTone: s.lowStock > 0 ? 'warn' : 'muted',
+      onclick: 'invLowStockToShoppingList()'
+    }) : '',
+    invMaintCardHtml({
+      icon: 'check',
+      title: _t('lg.maintOrphans', null, 'Verwaiste Lagerreste bereinigen'),
+      desc: _t('lg.maintOrphansDesc', null, 'Leere Alt-Einträge ohne Bestand nach Zusammenführungen entfernen.'),
+      badge: s.orphans > 0 ? _t('lg.maintBadgeOpen', { n: s.orphans }, `${s.orphans} offen`) : _t('lg.maintOrphansOk', null, 'Keine Reste'),
+      badgeTone: s.orphans > 0 ? 'warn' : 'ok',
+      onclick: 'invMaintCleanupOrphans()'
+    }),
+    invMaintCardHtml({
+      icon: 'folder',
+      title: _t('lg.maintArchive', null, 'Archiv'),
+      desc: _t('lg.maintArchiveDesc', null, 'Archivierte Artikel ansehen oder wiederherstellen.'),
+      badge: s.archived > 0 ? String(s.archived) : '0',
+      badgeTone: 'muted',
+      onclick: "invMaintJumpToFilter('archived')"
+    }),
+    invMaintCardHtml({
+      icon: 'trash',
+      title: _t('lg.maintTrash', null, 'Papierkorb'),
+      desc: _t('lg.maintTrashDesc', null, 'Gelöschte Artikel wiederherstellen oder endgültig löschen.'),
+      badge: s.trash > 0 ? String(s.trash) : '0',
+      badgeTone: s.trash > 0 ? 'danger' : 'muted',
+      onclick: "invMaintJumpToFilter('trash')"
+    })
+  ];
+
+  const statusFooter = `
+    <div class="rounded-2xl bg-card border ${s.schemaPending ? 'border-amber-500/40' : 'border-border'} p-3.5 flex flex-wrap items-center justify-between gap-2.5">
+      <div class="min-w-0">
+        <div class="text-xs font-semibold text-white">${_t('lg.maintStatus', null, 'Materialstamm-Status &amp; Backup')}</div>
+        <div class="text-[11px] ${s.schemaPending ? 'text-amber-300' : 'text-zinc-400'}">${_t('lg.maintStatusDesc', { v: s.schemaV, n: s.matCount }, `Schema v${s.schemaV} · ${s.matCount} Materialien`)}</div>
+      </div>
+      <div class="flex items-center gap-2 shrink-0">
+        ${s.schemaPending && typeof matUiMigrate === 'function' ? `<button type="button" onclick="matUiMigrate()" class="px-3 py-1.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-zinc-950 text-[11px] font-semibold transition">${_t('lg.maintMigrateBtn', null, 'Migrieren')}</button>` : ''}
+        ${typeof matDownloadBackup === 'function' ? `<button type="button" onclick="matDownloadBackup()" class="px-3 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-200 text-[11px] font-semibold inline-flex items-center gap-1.5 transition">${uiIcon('download', 'w-3.5 h-3.5')}<span>${_t('lg.maintBackupBtn', null, 'Backup')}</span></button>` : ''}
+      </div>
+    </div>`;
+
+  return `
+    <div class="space-y-4">
+      <div class="rounded-2xl bg-card border border-border p-3.5 flex items-center justify-between gap-3 flex-wrap">
+        <div class="min-w-0">
+          <div class="flex items-center gap-2 flex-wrap">
+            <h3 class="text-base font-bold text-white">${_t('lg.maintTitle', null, 'Wartung &amp; Datenpflege')}</h3>
+            <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold border ${s.totalOpen > 0 ? 'bg-amber-500/15 border-amber-500/35 text-amber-300' : 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300'}">
+              ${s.totalOpen > 0 ? _t('lg.maintOpenCount', { n: s.totalOpen }, `${s.totalOpen} offen`) : _t('lg.maintAllGood', null, 'Alles sauber')}
+            </span>
+          </div>
+          <p class="text-xs text-zinc-400 mt-0.5">${_t('lg.maintSubtitle', null, 'Stammdaten, Datenqualität und Bereinigung an einem Ort.')}</p>
+        </div>
+        <button type="button" onclick="invSetTab('stock')" class="shrink-0 px-3 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-semibold text-zinc-200 hover:text-white transition">${_t('lg.maintBackToStock', null, 'Zur Artikelliste')}</button>
+      </div>
+      <div id="invMaintOverviewHost" class="hidden"></div>
+      ${section(_t('lg.maintSecMaster', null, 'Stammdaten &amp; Strukturen'), masterCards)}
+      ${section(_t('lg.maintSecQuality', null, 'Datenqualität &amp; Dubletten'), qualityCards)}
+      ${section(_t('lg.maintSecCleanup', null, 'Massenpflege &amp; Bereinigung'), cleanupCards)}
+      ${statusFooter}
     </div>`;
 }
 
