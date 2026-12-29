@@ -243,13 +243,33 @@ create policy materials_delete_tier on public.materials
 
 -- ----------------------------------------------------------------------------
 -- 3) EBENE 1 + 2: public.material_eans (1:n Barcodes)
+--    Falls die Tabelle noch nicht existiert, wird sie idempotent angelegt.
 -- ----------------------------------------------------------------------------
+create table if not exists public.material_eans (
+  sync_key text not null,
+  id uuid not null,
+  material_id uuid not null,
+  ean text not null,
+  user_id uuid,
+  is_global boolean not null default false,
+  created_at timestamptz default now(),
+  updated_at timestamptz default now(),
+  primary key (sync_key, id),
+  foreign key (sync_key, material_id) references public.materials (sync_key, id) on delete cascade
+);
+
 alter table public.material_eans add column if not exists user_id uuid;
 alter table public.material_eans add column if not exists is_global boolean not null default false;
+
+create unique index if not exists material_eans_ean_idx
+  on public.material_eans (sync_key, ean);
 
 create unique index if not exists material_eans_global_ean_uidx
   on public.material_eans (btrim(ean))
   where user_id is null and is_global = true and ean is not null and btrim(ean) <> '';
+
+grant select on public.material_eans to anon;
+grant select, insert, update, delete on public.material_eans to authenticated;
 
 alter table public.material_eans enable row level security;
 drop policy if exists mean_sync on public.material_eans;
@@ -335,6 +355,16 @@ create index if not exists user_article_settings_user_idx
 
 create index if not exists user_article_settings_global_idx
   on public.user_article_settings (global_article_id);
+
+create or replace function public.set_materials_updated_at()
+returns trigger
+language plpgsql
+as $$
+begin
+  new.updated_at = now();
+  return new;
+end;
+$$;
 
 drop trigger if exists trg_user_article_settings_updated_at on public.user_article_settings;
 create trigger trg_user_article_settings_updated_at
