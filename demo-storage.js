@@ -29,6 +29,7 @@
     material_document_items: [],
     emission_factors: [],
     equipment_categories: [],
+    exercise_catalog: [],
     fin_assets: [],
     fin_cost_objects: [],
     fin_accounts: [],
