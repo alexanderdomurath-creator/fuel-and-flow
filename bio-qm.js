@@ -5,6 +5,7 @@ let bioQmRangeDays = 30;
 let bioQmExpandedId = null;
 
 function bioQmEnabled() {
+  if (typeof isModuleEnabled === 'function') return isModuleEnabled('bioQm');
   return !!(typeof state !== 'undefined' && state && state.settings && state.settings.modules && state.settings.modules.bioQm === true);
 }
 
@@ -12,12 +13,16 @@ function bioQmEnsureState() {
   if (typeof state === 'undefined' || !state) return;
   if (!state.settings || typeof state.settings !== 'object') state.settings = {};
   if (!state.settings.modules || typeof state.settings.modules !== 'object' || Array.isArray(state.settings.modules)) {
-    state.settings.modules = { sportReceipts: false, bioQm: false };
+    state.settings.modules = {};
   }
 }
 
 function bioQmToggleEnabled() {
   bioQmEnsureState();
+  if (typeof setModuleEnabled === 'function') {
+    setModuleEnabled('bioQm', !bioQmEnabled());
+    return;
+  }
   state.settings.modules.bioQm = !bioQmEnabled();
   if (typeof saveState === 'function') saveState();
   if (typeof render === 'function') render();

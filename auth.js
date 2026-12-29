@@ -371,7 +371,8 @@
         await emberAuthSignIn(email, password);
         emberCloseAuthOverlay();
         if (typeof showToast === 'function') showToast('✓ Angemeldet – Cloud-Sync aktiv');
-        if (typeof openProfileModal === 'function' && document.getElementById('pf-stealth-trigger')) openProfileModal();
+        if (typeof openSettingsHub === 'function' && document.getElementById('settingsHubRoot')) openSettingsHub('account');
+        else if (typeof openProfileModal === 'function' && document.getElementById('pf-stealth-trigger')) openProfileModal();
         else if (typeof openBackupModal === 'function' && document.getElementById('syncStatusLabel')) openBackupModal();
         if (typeof pullStateFromCloud === 'function') pullStateFromCloud(false).catch(() => {});
       } else if (_authMode === 'signup') {
@@ -403,7 +404,7 @@
     const email = emberAuthGetEmail();
     const isDemo = _isDemo();
     const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-    const afterLogout = context === 'profile' ? 'openProfileModal()' : 'openBackupModal()';
+    const afterLogout = context === 'hub' ? "openSettingsHub('account')" : (context === 'profile' ? "openSettingsHub('profile')" : "openSettingsHub('account')");
     return `
       <div class="rounded-2xl bg-zinc-900/90 border border-border p-3 space-y-2">
         <div class="flex items-center justify-between gap-2">
@@ -418,7 +419,7 @@
             <code class="text-[10px] text-zinc-500 shrink-0">${esc(uid ? uid.slice(0, 8) + '…' : '')}</code>
           </div>
           <div class="flex gap-1.5">
-            <button type="button" onclick="emberAuthSignOut().then(()=>${afterLogout})"
+            <button type="button" onclick="emberAuthConfirmSignOut(()=>${afterLogout})"
               class="flex-1 py-1.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/35 text-rose-300 text-xs font-medium">${typeof t === 'function' ? t('auth.signOut') : 'Abmelden'}</button>
           </div>
         ` : `
@@ -446,7 +447,23 @@
   root.emberAuthSignUp = emberAuthSignUp;
   root.emberAuthMagicLink = emberAuthMagicLink;
   root.emberAuthResetPassword = emberAuthResetPassword;
+  function emberAuthConfirmSignOut(onAfter) {
+    const run = () => emberAuthSignOut().then(() => { if (typeof onAfter === 'function') onAfter(); });
+    if (typeof showConfirmDialog === 'function') {
+      showConfirmDialog({
+        title: typeof t === 'function' ? t('settingsHub.logoutTitle') : 'Wirklich abmelden?',
+        message: typeof t === 'function' ? t('settingsHub.logoutMsg') : 'Deine lokale Sitzung und hinterlegte BYOK-API-Keys auf diesem Gerät werden entfernt.',
+        confirmLabel: typeof t === 'function' ? t('auth.signOut') : 'Abmelden',
+        danger: true,
+        onConfirm: run
+      });
+    } else {
+      run();
+    }
+  }
+
   root.emberAuthSignOut = emberAuthSignOut;
+  root.emberAuthConfirmSignOut = emberAuthConfirmSignOut;
   root.emberAuthHandleUrlHash = emberAuthHandleUrlHash;
   root.emberAuthStartDemo = emberAuthStartDemo;
   root.emberOpenAuthOverlay = emberOpenAuthOverlay;

@@ -755,6 +755,17 @@ const APP_MODULES = [
 
 const APP_MODULE_MAP = Object.fromEntries(APP_MODULES.map(m => [m.id, m]));
 
+const APP_MODULE_PRESETS = {
+  basis: ['food', 'sport', 'habits', 'body', 'ai'],
+  kitchen: ['food', 'sport', 'habits', 'body', 'ai', 'inventory', 'receipts', 'recipeCosting', 'reporting'],
+  all: APP_MODULES.map(m => m.id)
+};
+
+const MODULE_LEGACY_KEYS = {
+  inventoryEnabled: 'inventory',
+  sportReceipts: ['sportEquipment', 'sportDiagnostics']
+};
+
 function isModuleEnabled(id) {
   const mods = typeof state !== 'undefined' && state && state.settings && state.settings.modules;
   if (mods && typeof mods[id] === 'boolean') return mods[id];
@@ -819,12 +830,7 @@ function applyModulePreset(presetId) {
   if (!state.settings.modules || typeof state.settings.modules !== 'object') state.settings.modules = {};
   const mods = state.settings.modules;
   mods._v2 = true;
-  const presets = {
-    basis: ['food', 'sport', 'habits', 'body', 'ai'],
-    kitchen: ['food', 'sport', 'habits', 'body', 'ai', 'inventory', 'receipts', 'recipeCosting', 'reporting'],
-    all: APP_MODULES.map(m => m.id)
-  };
-  const activeSet = new Set(presets[presetId] || presets.basis);
+  const activeSet = new Set(APP_MODULE_PRESETS[presetId] || APP_MODULE_PRESETS.basis);
   APP_MODULES.forEach(m => { mods[m.id] = activeSet.has(m.id); });
   syncLegacyModuleFlags(state.settings);
   if (mods.inventory && typeof snackBackfillMasterItems === 'function') snackBackfillMasterItems();
@@ -1304,7 +1310,7 @@ function generateAppIconDataUrl(size) {
   return canvas.toDataURL('image/png');
 }
 
-const APP_VERSION = 'v20261229-625';
+const APP_VERSION = 'v20261229-626';
 let appVersionStatus = 'checking'; // 'checking' | 'current' | 'outdated' | 'offline'
 let appRemoteVersion = '';
 let appVersionLastCheckMs = 0;
@@ -2287,7 +2293,7 @@ function invIsActiveItem(it) {
 function normalizeInventoryState(obj) {
   if (!obj || typeof obj !== 'object') return obj;
   obj.settings = (obj.settings && typeof obj.settings === 'object' && !Array.isArray(obj.settings)) ? obj.settings : {};
-  obj.settings.inventoryEnabled = obj.settings.inventoryEnabled === true;
+  // inventoryEnabled wird über migrateLegacyModuleSettings / syncLegacyModuleFlags verwaltet
   obj.settings.snackFavoritesSort = obj.settings.snackFavoritesSort === 'recent' ? 'recent' : 'frequency';
   obj.snackFavorites = Array.isArray(obj.snackFavorites)
     ? obj.snackFavorites.filter(f => f && typeof f === 'object' && String(f.name || '').trim()).map(f => {
@@ -2408,6 +2414,7 @@ function normalizeInventoryState(obj) {
   obj.sportRecords = Array.isArray(obj.sportRecords) ? obj.sportRecords.filter(r => r && r.id).map(r => ({ ...r, photos: Array.isArray(r.photos) ? r.photos.filter(p => p && p.id) : [] })) : [];
   const mods = (obj.settings.modules && typeof obj.settings.modules === 'object' && !Array.isArray(obj.settings.modules)) ? { ...obj.settings.modules } : {};
   if (mods._v2 !== true) {
+    // Abwärtskompatible Lesemigration alter Modul-Schlüssel (inventoryEnabled, sportReceipts)
     const hasFin = obj.purchases.some(p => p && p.finDocId) || !!(obj.settings.financeLink && Array.isArray(obj.settings.financeLink.pendingReversals) && obj.settings.financeLink.pendingReversals.length);
     const hasCo2 = !!(obj.settings.co2Ledger && (obj.settings.co2Ledger.enabled || (Array.isArray(obj.settings.co2Ledger.pendingDeletes) && obj.settings.co2Ledger.pendingDeletes.length)));
     const invOn = obj.settings.inventoryEnabled === true;
@@ -2416,6 +2423,7 @@ function normalizeInventoryState(obj) {
     mods.sport = mods.sport !== false;
     mods.habits = mods.habits !== false;
     mods.body = mods.body !== false;
+    mods.places = mods.places !== false;
     mods.ai = mods.ai !== false;
     mods.inventory = invOn;
     mods.receipts = invOn || obj.purchases.length > 0;
@@ -25271,6 +25279,10 @@ function toggleProfileStealthOption() {
 }
 
 function openProfileModal() {
+  openSettingsHub('profile');
+}
+
+function renderProfileSettingsForm() {
   const prof = getUserProfile();
   profileSexDraft = prof.sex;
   profileGoalInitial = getProfileGoal();
@@ -25284,14 +25296,12 @@ function openProfileModal() {
   const url = getProfilePhotoUrl();
   const inputCls = 'w-full mt-1 px-2.5 py-2 rounded-xl bg-zinc-950 border border-border text-sm font-semibold text-white text-center focus:outline-none focus:border-cyan-500';
   const btnCls = s => `py-2 rounded-xl text-xs font-semibold border transition ${prof.sex === s ? 'bg-cyan-500 border-cyan-400 text-zinc-950' : 'bg-zinc-900 border-border text-zinc-300'}`;
-  openModal(`
-    <form onsubmit="event.preventDefault(); saveProfileModal();" class="space-y-4">
-      <div class="flex items-start justify-between gap-2">
-        <h3 id="pf-stealth-trigger" onclick="onProfileStealthTap()" class="text-base font-semibold text-white select-none cursor-default">Mein Profil</h3>
-        <button type="button" onclick="closeModal()" aria-label="Schließen" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
+  return `
+    <form onsubmit="event.preventDefault(); saveProfileModal();" class="space-y-3.5">
+      <div class="flex items-center justify-between gap-2">
+        <h4 id="pf-stealth-trigger" onclick="onProfileStealthTap()" class="text-xs uppercase tracking-wider text-zinc-400 font-semibold select-none cursor-default">Profil &amp; Ziele</h4>
+        <button type="button" onclick="openSettingsHub('account')" class="text-[11px] text-cyan-400 hover:text-cyan-300 transition">${t('settingsHub.tabAccount')} →</button>
       </div>
-
-      ${typeof emberAuthRenderSettingsCard === 'function' ? emberAuthRenderSettingsCard('profile') : ''}
 
       <div class="flex items-center gap-4">
         <button id="pf-avatar" type="button" onclick="openProfilePhotoLightbox()"
@@ -25316,16 +25326,7 @@ function openProfileModal() {
         </div>
       </div>
 
-      <div class="rounded-2xl bg-zinc-900/75 border border-border p-3">
-        <button id="pf-nav-customize-btn" type="button" onclick="closeModal(); openNavSettingsModal('layout')"
-          class="w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-xl bg-zinc-950/70 hover:bg-zinc-800/80 border border-border text-left transition">
-          <div class="min-w-0">
-            <div class="text-xs font-semibold text-white flex items-center gap-1.5">${uiIcon('sliders', 'w-3.5 h-3.5 text-cyan-400 shrink-0')}<span>Tabs &amp; Navigation anpassen</span></div>
-            <div class="text-[10.5px] text-zinc-400 mt-0.5">Bottom-Bar-Tabs, Reihenfolge &amp; Module verwalten</div>
-          </div>
-          ${uiIcon('chevron', 'w-4 h-4 text-zinc-400 shrink-0')}
-        </button>
-      </div>
+
 
       <div class="rounded-2xl bg-zinc-900/75 border border-border p-3.5 space-y-3">
         <div>
@@ -25401,8 +25402,7 @@ function openProfileModal() {
       <button type="submit" class="w-full py-2.5 rounded-2xl bg-cyan-500 hover:bg-cyan-400 text-zinc-950 font-semibold text-xs transition" data-i18n="profile.saveBtn">✓ Profil speichern</button>
       <button type="button" onclick="openGoalModal()" class="w-full text-[11px] text-sky-400 hover:text-sky-300 transition">Kalorien- &amp; Makroziele anpassen →</button>
     </form>
-  `);
-  updateProfilePreview();
+  `;
 }
 
 let profilePhotoLightboxKeyHandler = null;
@@ -25498,7 +25498,7 @@ function saveProfileModal() {
     return;
   }
   const selectedLangEl = document.getElementById('pf-language');
-  if (selectedLangEl && (selectedLangEl.value === 'de' || selectedLangEl.value === 'en')) {
+  if (selectedLangEl && (selectedLangEl.value === 'de' || selectedLangEl.value === 'en' || selectedLangEl.value === 'es')) {
     state.language = selectedLangEl.value;
     if (appLang !== selectedLangEl.value) {
       setAppLanguage(selectedLangEl.value, { skipSave: true, skipToast: true, preserveModal: false });
@@ -25608,7 +25608,7 @@ function saveOnboarding() {
     return;
   }
   const selectedLangEl = document.getElementById('pf-language');
-  if (selectedLangEl && (selectedLangEl.value === 'de' || selectedLangEl.value === 'en')) {
+  if (selectedLangEl && (selectedLangEl.value === 'de' || selectedLangEl.value === 'en' || selectedLangEl.value === 'es')) {
     state.language = selectedLangEl.value;
     if (appLang !== selectedLangEl.value) {
       setAppLanguage(selectedLangEl.value, { skipSave: true, skipToast: true, preserveModal: false });
@@ -25732,164 +25732,53 @@ async function triggerNativeInstall() {
 }
 
 function openBackupModal(focusSection) {
-  const status = getBackupReminderStatus();
-  const cfg = getSyncConfig() || { url: '', anonKey: '', syncKey: '' };
-  const isDemoActive = typeof DemoStorage !== 'undefined' && DemoStorage.isActive();
-  const recoverySnaps = getLocalRecoverySnapshots();
-  const latestSnap = recoverySnaps[0] || null;
-  const badgeHtml = status.isDue
-    ? `<div class="rounded-xl bg-cyan-500/15 border border-cyan-500/30 px-3 py-2 text-[11px] text-cyan-300">${status.message}</div>`
-    : `<div class="rounded-xl bg-zinc-900 border border-zinc-800 px-3 py-2 text-[11px] text-zinc-400">${status.message}</div>`;
+  if (focusSection === 'ai') return openSettingsHub('ai');
+  if (focusSection === 'data') return openSettingsHub('data');
+  return openSettingsHub('account');
+}
 
-  const syncLine = isAppOffline()
+function settingsHubGetSyncLine() {
+  return isAppOffline()
     ? `📡 Offline · ${syncMeta.pendingCount > 0 ? `${syncMeta.pendingCount} Änderung(en) warten auf Sync` : 'lokale Speicherung aktiv'}`
     : hasPendingLocalPush
       ? `⏳ ${Math.max(1, syncMeta.pendingCount)} lokale Änderung(en) noch nicht abgeglichen`
       : `✓ Alle Daten synchron${syncMeta.lastSyncedAt ? ` (Stand ${new Date(syncMeta.lastSyncedAt).toLocaleTimeString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'), { hour: '2-digit', minute: '2-digit' })})` : ''}`;
+}
 
-  if (focusSection === 'ai') {
-    setTimeout(() => {
-      const el = document.getElementById('backupAiSettingsAnchor');
-      if (el && typeof el.scrollIntoView === 'function') el.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    }, 60);
+function confirmDemoExit() {
+  if (typeof showConfirmDialog === 'function') {
+    showConfirmDialog({
+      title: t('settingsHub.demoExitTitle'),
+      message: t('settingsHub.demoExitMsg'),
+      confirmLabel: t('settingsHub.demoExit'),
+      danger: true,
+      onConfirm: () => { if (typeof DemoStorage !== 'undefined') DemoStorage.exit(); }
+    });
+  } else if (typeof DemoStorage !== 'undefined') {
+    DemoStorage.exit();
   }
-  openModal(`
-    <div class="space-y-3">
-      <div class="flex items-center justify-between">
-        <h3 class="text-base font-semibold text-white">Cloud-Sync & Backup</h3>
-        <button onclick="closeModal()" class="text-zinc-400 hover:text-white">✕</button>
-      </div>
+}
 
-      ${typeof emberAuthRenderSettingsCard === 'function' ? emberAuthRenderSettingsCard() : ''}
-      <div id="backupAiSettingsAnchor">${typeof aiRenderSettingsCard === 'function' ? aiRenderSettingsCard() : ''}</div>
-
-      <div class="rounded-2xl bg-zinc-900/70 border border-zinc-800 px-3 py-2.5 space-y-2">
-        <div class="text-[10px] text-zinc-400 flex items-center justify-between gap-2 tabular-nums">
-          <span>${syncLine}${_hcLastSuccessAt ? ` · Health ${new Date(_hcLastSuccessAt).toLocaleTimeString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'), { hour: '2-digit', minute: '2-digit' })}` : ''}</span>
-          <span class="text-zinc-500 font-mono shrink-0">${APP_VERSION}</span>
-        </div>
-        ${(lastSyncStatusErr && lastSyncDiagnostics) ? `<div class="rounded-lg bg-rose-500/10 border border-rose-500/30 px-2.5 py-1.5 text-[10px] font-mono text-rose-200 break-words">${escapeHtmlAttr(formatSyncDiagnosticSummary(lastSyncDiagnostics))}</div>` : ''}
-        ${isDemoActive ? `
-        <div class="rounded-xl bg-cyan-500/15 border border-cyan-500/35 px-2.5 py-2 text-[11px] text-cyan-200 flex items-center justify-between gap-2">
-          <span><strong>Sandbox-Modus aktiv:</strong> Cloud-Sync &amp; Stash laufen nur lokal simuliert. Ein Abmelden bei Stash beendet die Sandbox nicht.</span>
-          <button type="button" onclick="DemoStorage.exit()" class="px-2 py-1 rounded-lg bg-rose-500/25 hover:bg-rose-500/35 border border-rose-500/40 text-rose-100 font-semibold text-[10px] shrink-0">Demo beenden</button>
-        </div>` : ''}
-        <div class="flex gap-1.5">
-          <button onclick="pushStateToCloud(false, true)" title="Daten dieses Geräts in die Cloud senden"
-            class="flex-1 py-1.5 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-500/35 text-sky-300 text-xs font-medium">
-            ↑ Senden
-          </button>
-          <button onclick="pullStateFromCloud(true)" title="Cloud-Stand direkt auf dieses Gerät laden"
-            class="flex-1 py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-xs font-medium">
-            ↓ Laden
-          </button>
-        </div>
-      </div>
-
-      ${status.isDue ? badgeHtml : ''}
-
-      <details class="rounded-2xl bg-zinc-900/60 border border-zinc-800">
-        <summary class="cursor-pointer select-none px-3 py-2.5 text-xs text-zinc-400 hover:text-zinc-200 inline-flex items-center gap-1.5">${uiIcon('gear', 'w-3.5 h-3.5')}<span>Erweitert &amp; Datei-Backup</span></summary>
-        <div class="px-3 pb-3 space-y-2">
-          <div class="text-[10px] text-zinc-400 bg-zinc-950/80 border border-zinc-800/80 rounded-xl px-2.5 py-1.5 space-y-0.5">
-            <div>
-              Auf diesem Gerät: <strong class="text-white">${(state.workouts || []).length}</strong> Workouts ·
-              <strong class="text-white">${(state.weightHistory || []).length}</strong> Gewichtstage ·
-              <strong class="text-white">${state.logs ? Object.keys(state.logs).length : 0}</strong> Log-Tage ·
-              <strong class="text-white">${(state.recipes || []).length}</strong> Rezepte ·
-              <strong class="text-white">${(state.snacks || []).length}</strong> Snacks
-            </div>
-            <div class="${hasPendingLocalPush ? 'text-cyan-300' : 'text-zinc-500'}">${syncLine}</div>
-            <div id="storageUsageLine" class="text-zinc-500"></div>
-          </div>
-          ${status.isDue ? '' : badgeHtml}
-          <div class="flex items-center justify-between gap-2 rounded-xl bg-zinc-950/80 border border-zinc-800/80 px-2.5 py-2">
-            <label for="backupReminderDaysSelect" class="text-[11px] text-zinc-300">Backup-Erinnerung (gelber Punkt)</label>
-            <select id="backupReminderDaysSelect" onchange="setBackupReminderDays(this.value)"
-              class="px-2 py-1 rounded-lg bg-zinc-900 border border-zinc-700 text-[11px] text-white focus:border-cyan-500 focus:outline-none">
-              ${[
-                { v: 14, l: 'Alle 14 Tage' },
-                { v: 30, l: 'Alle 30 Tage' },
-                { v: 60, l: 'Alle 60 Tage' },
-                { v: 90, l: 'Alle 90 Tage' },
-                { v: 0, l: 'Aus' }
-              ].map(o => `<option value="${o.v}" ${getBackupReminderDays() === o.v ? 'selected' : ''}>${o.l}</option>`).join('')}
-            </select>
-          </div>
-          <button onclick="exportCsvExcel()" class="w-full py-2.5 rounded-2xl bg-sky-500 hover:bg-sky-400 text-zinc-950 font-semibold text-xs transition">
-            Als Excel-Tabelle exportieren (.csv)
-          </button>
-          <button onclick="exportJsonBackup()" class="w-full py-2.5 rounded-2xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 font-semibold text-xs transition">
-            Komplett-Backup herunterladen (.json)
-          </button>
-          <label class="block w-full py-2.5 rounded-2xl bg-zinc-800 hover:bg-zinc-700 text-center text-zinc-200 font-medium text-xs cursor-pointer transition">
-            JSON-Backup wiederherstellen
-            <input type="file" accept=".json" onchange="importJsonBackup(event)" class="hidden" />
-          </label>
-          <label class="block w-full py-2.5 rounded-2xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/35 text-center text-cyan-300 font-semibold text-xs cursor-pointer transition">
-            Nur Workouts aus Backup wiederherstellen (.json)
-            <input type="file" accept=".json" onchange="importWorkoutsFromBackup(event)" class="hidden" />
-          </label>
-          ${latestSnap ? `
-          <div class="rounded-xl bg-zinc-950/80 border border-cyan-500/30 px-2.5 py-2 flex items-center justify-between gap-2">
-            <div class="text-[10px] text-zinc-300 min-w-0">
-              <div class="font-semibold text-cyan-300">Automatischer Sicherheits-Snapshot (${recoverySnaps.length})</div>
-              <div class="text-zinc-400 truncate">Letzter: ${new Date(latestSnap.createdAt).toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'), { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })} · ${(latestSnap.counts?.workouts || 0)} Wo.</div>
-            </div>
-            <button type="button" onclick="restoreLatestRecoverySnapshot()" class="px-2.5 py-1.5 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-500/35 text-cyan-200 text-[10px] font-semibold shrink-0">Wiederherstellen</button>
-          </div>` : ''}
-          <div class="rounded-2xl bg-zinc-950/70 border border-zinc-800/80 p-3 space-y-2">
-            <div>
-              <div class="text-xs font-semibold text-white inline-flex items-center gap-1.5">${uiIcon('pin', 'w-3.5 h-3.5 text-cyan-400')}<span>Google-Zeitachse importieren (Timeline.json)</span></div>
-              <p class="text-[10px] text-zinc-400 mt-0.5 leading-relaxed">
-                Importiert Tages-km (<code class="text-zinc-300">WALKING</code>, <code class="text-zinc-300">CYCLING</code>) in Mobilität &amp; <code class="text-zinc-300">daily_health_metrics</code> sowie optional besuchte Orte in den Cloud-Sync.
-              </p>
-            </div>
-            <label class="flex items-center gap-2 text-[11px] text-zinc-300 cursor-pointer select-none">
-              <input id="tlIncludeVisits" type="checkbox" checked class="rounded border-zinc-700 bg-zinc-900 text-cyan-500 focus:ring-cyan-500" />
-              <span class="inline-flex items-center gap-1">${uiIcon('pin', 'w-3 h-3 text-zinc-400')}<span>Besuchte Orte &amp; Standorte mit importieren</span></span>
-            </label>
-            <label class="flex items-center gap-2 text-[11px] text-zinc-300 cursor-pointer select-none">
-              <input id="tlIncludeRunning" type="checkbox" class="rounded border-zinc-700 bg-zinc-900 text-cyan-500 focus:ring-cyan-500" />
-              <span class="inline-flex items-center gap-1">${uiIcon('activity', 'w-3 h-3 text-zinc-400')}<span>Laufen (<code class="text-zinc-300">RUNNING</code>) mit importieren</span></span>
-            </label>
-            <label class="flex items-center gap-2 text-[11px] text-zinc-300 cursor-pointer select-none">
-              <input id="tlOverwriteExisting" type="checkbox" class="rounded border-zinc-700 bg-zinc-900 text-cyan-500 focus:ring-cyan-500" />
-              <span>Bestehende Tages-km überschreiben</span>
-            </label>
-            <label class="block w-full py-2 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/35 text-center text-cyan-300 font-semibold text-xs cursor-pointer transition">
-              Timeline.json auswählen &amp; importieren
-              <input type="file" accept=".json,application/json" onchange="importGoogleTimelineJson(event)" class="hidden" />
-            </label>
-            <div id="tlImportStatus" class="hidden text-[11px] rounded-xl px-2.5 py-2"></div>
-          </div>
-          <details>
-            <summary class="cursor-pointer text-[10px] text-zinc-500 hover:text-zinc-300 select-none inline-flex items-center gap-1">${uiIcon('gear', 'w-3 h-3')}<span>Server-Verbindung (fest hinterlegt)</span></summary>
-            <div class="space-y-1.5 mt-1.5">
-              <input id="sync-url" type="url" value="${cfg.url}" placeholder="Project URL (https://....supabase.co)"
-                class="w-full px-2.5 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-zinc-300" />
-              <input id="sync-anon" type="password" value="${cfg.anonKey}" placeholder="Anon / Public Key"
-                class="w-full px-2.5 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-zinc-300" />
-              <div class="flex gap-1.5">
-                <input id="sync-secret" type="password" value="${escapeHtmlAttr(cfg.syncKey || '')}" placeholder="Sync-Key (für Cloud-Tabellen / RLS)"
-                  onkeydown="if(event.key==='Enter') saveSyncSettings()"
-                  class="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 focus:border-cyan-500 focus:outline-none text-xs text-zinc-300" />
-                <button type="button" title="Sync-Key anzeigen / verbergen" aria-label="Sync-Key anzeigen oder verbergen"
-                  onclick="const i=document.getElementById('sync-secret'); i.type = i.type==='password' ? 'text' : 'password'"
-                  class="px-2.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-300 flex items-center justify-center">${uiIcon('eye', 'w-3.5 h-3.5')}</button>
-              </div>
-              <button id="syncSaveBtn" type="button" onclick="saveSyncSettings()"
-                class="w-full py-1.5 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-500/35 text-cyan-200 font-semibold text-xs disabled:opacity-50">
-                ${cfg.syncKey ? 'Sync speichern &amp; starten' : 'Sync-Key speichern'}
-              </button>
-              <div id="syncStatusLabel" class="text-[11px] text-zinc-400 min-h-[1rem]"></div>
-            </div>
-          </details>
-        </div>
-      </details>
-    </div>
-  `);
-  renderStorageUsageLine();
+function confirmClearAppCache() {
+  showConfirmDialog({
+    title: t('settingsHub.cacheResetTitle'),
+    message: t('settingsHub.cacheResetMsg'),
+    confirmLabel: t('settingsHub.cacheResetBtn'),
+    danger: true,
+    onConfirm: async () => {
+      try {
+        if (typeof caches !== 'undefined' && caches.keys) {
+          const keys = await caches.keys();
+          await Promise.all(keys.map(k => caches.delete(k)));
+        }
+        if (navigator.serviceWorker && navigator.serviceWorker.getRegistrations) {
+          const regs = await navigator.serviceWorker.getRegistrations();
+          await Promise.all(regs.map(r => r.update()));
+        }
+      } catch (e) {}
+      if (typeof location !== 'undefined') location.reload();
+    }
+  });
 }
 
 async function renderStorageUsageLine() {
@@ -25947,7 +25836,7 @@ async function saveSyncSettings() {
       setSyncStatusText(`✓ Synchron (${(state.workouts || []).length} Wo. · ${new Date().toLocaleTimeString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'), { hour: '2-digit', minute: '2-digit' })})`);
     }
     if (typeof render === 'function') render();
-    if (document.getElementById('syncStatusLabel')) openBackupModal();
+    if (document.getElementById('syncStatusLabel')) openSettingsHub('account');
   } finally {
     _syncSaveBusy = false;
     const curBtn = document.getElementById('syncSaveBtn');
@@ -27256,7 +27145,7 @@ function setBackupReminderDays(val) {
   state.settings.backupReminderDays = n === 0 ? 0 : (Number.isFinite(n) && n > 0 ? Math.round(n) : BACKUP_REMINDER_DAYS);
   saveState();
   updateBackupReminderBadge();
-  if (document.getElementById('backupReminderDaysSelect')) openBackupModal();
+  if (document.getElementById('backupReminderDaysSelect')) openSettingsHub('data');
 }
 
 function getBackupReminderStatus() {
@@ -27421,11 +27310,18 @@ function toggleHeaderPin(id) {
 function resetHeaderPins() {
   setHeaderPins([]);
   renderHeaderPins();
-  openHeaderCustomizeModal();
+  openSettingsHub('profile');
 }
 
 function openHeaderCustomizeModal() {
-  closeHeaderMenu();
+  openSettingsHub('profile');
+  setTimeout(() => {
+    const el = document.getElementById('settingsHubAppearanceAnchor');
+    if (el && typeof el.scrollIntoView === 'function') el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }, 40);
+}
+
+function renderHeaderCustomizeSection() {
   const pins = getHeaderPins();
   const shared = !isHeaderPinsDeviceOnly();
   const rows = HEADER_PIN_ITEMS.map(i => {
@@ -27439,29 +27335,34 @@ function openHeaderCustomizeModal() {
         <input type="checkbox" ${on ? 'checked' : ''} onchange="toggleHeaderPin('${i.id}')" class="w-5 h-5 shrink-0 accent-cyan-500" />
       </label>`;
   }).join('');
-  openModal(`
-    <div class="space-y-4">
-      <div class="flex items-start justify-between gap-2">
-        <div>
-          <h3 class="text-base font-semibold text-white">Header anpassen</h3>
-          <p class="text-[11px] text-zinc-400 mt-0.5">Wähle, welche Punkte aus dem Profilmenü als Icon direkt im Header erscheinen.</p>
+  return `
+    <div id="settingsHubAppearanceAnchor" class="rounded-2xl bg-zinc-900/75 border border-border p-3.5 space-y-3">
+      <div class="text-xs font-semibold text-white">${t('settingsHub.appearanceTitle')}</div>
+      <button type="button" onclick="toggleAppTheme(); openSettingsHub('profile')"
+        class="w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-xl bg-zinc-950/70 hover:bg-zinc-800/80 border border-border text-left transition">
+        <div class="min-w-0">
+          <div class="text-xs font-semibold text-zinc-100">${t('settingsHub.themeLabel')}</div>
+          <div class="text-[10px] text-zinc-500">${t('settingsHub.themeHint')}</div>
         </div>
-        <button type="button" onclick="closeModal()" aria-label="Schließen" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
-      </div>
-      <div class="space-y-1.5">${rows}</div>
-      <label class="flex items-center justify-between gap-3 px-3 py-2.5 rounded-xl border border-border cursor-pointer">
-        <span class="min-w-0">
-          <span class="block text-sm text-zinc-100">Auf allen Geräten gleich</span>
-          <span class="block text-[10px] text-zinc-500">${shared ? 'Wird über deinen Sync-Key abgeglichen.' : 'Nur dieses Gerät – beim Einschalten gilt diese Auswahl überall.'}</span>
-        </span>
-        <input type="checkbox" ${shared ? 'checked' : ''} onchange="setHeaderPinsShared(this.checked)" class="w-5 h-5 shrink-0 accent-cyan-500" />
-      </label>
-      <div class="flex items-center justify-between gap-2">
-        <button type="button" onclick="resetHeaderPins()" class="text-[11px] text-zinc-400 hover:text-white transition">Zurücksetzen</button>
-        <button type="button" onclick="closeModal()" class="px-4 py-2 rounded-2xl bg-cyan-500 hover:bg-cyan-400 text-zinc-950 font-semibold text-xs transition">Fertig</button>
+        <span class="px-2.5 py-1 rounded-lg bg-zinc-800 border border-border text-[11px] font-semibold text-cyan-300 shrink-0">${appTheme === 'light' ? 'Bright' : 'Dark'}</span>
+      </button>
+      <div class="pt-2 border-t border-border/70 space-y-1.5">
+        <div>
+          <div class="text-xs font-semibold text-zinc-100">${t('settingsHub.headerPinsTitle')}</div>
+          <div class="text-[10px] text-zinc-500">${t('settingsHub.headerPinsHint')}</div>
+        </div>
+        ${rows}
+        <label class="flex items-center justify-between gap-3 px-3 py-2 rounded-xl bg-zinc-950/50 border border-border cursor-pointer">
+          <span class="min-w-0">
+            <span class="block text-xs text-zinc-100">${t('settingsHub.headerPinsShared')}</span>
+            <span class="block text-[10px] text-zinc-500">${shared ? 'Wird über deinen Sync-Key abgeglichen.' : 'Nur dieses Gerät – beim Einschalten gilt diese Auswahl überall.'}</span>
+          </span>
+          <input type="checkbox" ${shared ? 'checked' : ''} onchange="setHeaderPinsShared(this.checked); openSettingsHub('profile')" class="w-5 h-5 shrink-0 accent-cyan-500" />
+        </label>
+        <button type="button" onclick="resetHeaderPins()" class="text-[11px] text-zinc-400 hover:text-white transition">${t('settingsHub.headerPinsReset')}</button>
       </div>
     </div>
-  `);
+  `;
 }
 
 // ---------- TABS & HEUTE-KACHELN ANPASSEN ----------
@@ -28342,10 +28243,23 @@ function toggleNavTile(id) {
 }
 
 function resetNavConfig() {
-  delete state.navConfig;
-  saveState();
-  render();
-  openNavSettingsModal();
+  const run = () => {
+    delete state.navConfig;
+    saveState();
+    render();
+    openSettingsHub('modules', 'layout');
+  };
+  if (typeof showConfirmDialog === 'function') {
+    showConfirmDialog({
+      title: t('settingsHub.resetLayoutTitle'),
+      message: t('settingsHub.resetLayoutMsg'),
+      confirmLabel: t('navSettings.resetLayout'),
+      danger: true,
+      onConfirm: run
+    });
+  } else {
+    run();
+  }
 }
 
 function setNavSettingsTab(tab) {
@@ -28373,23 +28287,217 @@ function applyModulePresetUi(presetId) {
 
 function getActiveModulePreset() {
   const activeIds = APP_MODULES.filter(m => isModuleEnabled(m.id)).map(m => m.id).sort().join(',');
-  const presets = {
-    basis: ['food', 'sport', 'habits', 'body', 'ai'].sort().join(','),
-    kitchen: ['food', 'sport', 'habits', 'body', 'ai', 'inventory', 'receipts', 'recipeCosting', 'reporting'].sort().join(','),
-    all: APP_MODULES.map(m => m.id).sort().join(',')
-  };
-  return Object.keys(presets).find(k => presets[k] === activeIds) || null;
+  return Object.keys(APP_MODULE_PRESETS).find(k => [...APP_MODULE_PRESETS[k]].sort().join(',') === activeIds) || null;
+}
+
+let settingsHubSection = 'account';
+
+function openSettingsHub(sectionOverride, subTabOverride) {
+  closeHeaderMenu();
+  const validSections = ['account', 'modules', 'ai', 'profile', 'data'];
+  if (sectionOverride && validSections.includes(sectionOverride)) {
+    settingsHubSection = sectionOverride;
+  }
+  if (subTabOverride === 'modules' || subTabOverride === 'layout') {
+    navSettingsModalTab = subTabOverride;
+  }
+  const sec = settingsHubSection;
+
+  const navItems = [
+    { id: 'account', label: t('settingsHub.tabAccount') },
+    { id: 'modules', label: t('settingsHub.tabModules') },
+    { id: 'ai', label: t('settingsHub.tabAi') },
+    { id: 'profile', label: t('settingsHub.tabProfile') },
+    { id: 'data', label: t('settingsHub.tabData') }
+  ];
+
+  const navHtml = `
+    <div id="settingsHubRoot" class="flex gap-1 p-1 rounded-2xl bg-zinc-900 border border-border overflow-x-auto no-scrollbar">
+      ${navItems.map(item => `
+        <button type="button" onclick="openSettingsHub('${item.id}')"
+          class="flex-1 whitespace-nowrap px-2.5 py-2 rounded-xl text-[11px] sm:text-xs font-semibold transition ${
+            sec === item.id ? 'bg-cyan-500 text-zinc-950 shadow-sm' : 'text-zinc-400 hover:text-white'
+          }">${item.label}</button>`).join('')}
+    </div>`;
+
+  let bodyHtml = '';
+  let postRender = null;
+
+  if (sec === 'account') {
+    const cfg = getSyncConfig() || { url: '', anonKey: '', syncKey: '' };
+    const isDemoActive = typeof DemoStorage !== 'undefined' && DemoStorage.isActive();
+    const syncLine = settingsHubGetSyncLine();
+    bodyHtml = `
+      ${typeof emberAuthRenderSettingsCard === 'function' ? emberAuthRenderSettingsCard('hub') : ''}
+      <div class="rounded-2xl bg-zinc-900/75 border border-border p-3 space-y-2.5">
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-xs font-semibold text-white">${t('settingsHub.syncTitle')}</span>
+          <button type="button" onclick="closeModal(); onHeaderVersionClick(true)" class="px-2 py-0.5 rounded-full bg-zinc-950 border border-border text-[10px] font-mono text-zinc-400 hover:text-zinc-200 transition">${APP_VERSION}</button>
+        </div>
+        <div class="text-[11px] text-zinc-400 tabular-nums">${syncLine}${_hcLastSuccessAt ? ` · Health ${new Date(_hcLastSuccessAt).toLocaleTimeString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'), { hour: '2-digit', minute: '2-digit' })}` : ''}</div>
+        ${(lastSyncStatusErr && lastSyncDiagnostics) ? `<div class="rounded-lg bg-rose-500/10 border border-rose-500/30 px-2.5 py-1.5 text-[10px] font-mono text-rose-200 break-words">${escapeHtmlAttr(formatSyncDiagnosticSummary(lastSyncDiagnostics))}</div>` : ''}
+        ${isDemoActive ? `
+        <div class="rounded-xl bg-cyan-500/15 border border-cyan-500/35 px-2.5 py-2 text-[11px] text-cyan-200 flex items-center justify-between gap-2">
+          <span><strong>${t('settingsHub.demoTitle')}</strong> ${t('settingsHub.demoDesc')}</span>
+          <button type="button" onclick="confirmDemoExit()" class="px-2 py-1 rounded-lg bg-rose-500/25 hover:bg-rose-500/35 border border-rose-500/40 text-rose-100 font-semibold text-[10px] shrink-0">${t('settingsHub.demoExit')}</button>
+        </div>` : ''}
+        <div class="flex gap-1.5">
+          <button type="button" onclick="pushStateToCloud(false, true)" title="Daten dieses Geräts in die Cloud senden"
+            class="flex-1 py-2 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-500/35 text-sky-300 text-xs font-semibold transition">${t('settingsHub.syncSend')}</button>
+          <button type="button" onclick="pullStateFromCloud(true)" title="Cloud-Stand direkt auf dieses Gerät laden"
+            class="flex-1 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-xs font-semibold transition">${t('settingsHub.syncLoad')}</button>
+        </div>
+        <details class="pt-1 border-t border-border/70">
+          <summary class="cursor-pointer text-[11px] text-zinc-400 hover:text-zinc-200 select-none inline-flex items-center gap-1.5">${uiIcon('gear', 'w-3.5 h-3.5')}<span>${t('settingsHub.serverConn')}</span></summary>
+          <div class="space-y-1.5 mt-2">
+            <input id="sync-url" type="url" value="${escapeHtmlAttr(cfg.url)}" placeholder="Project URL (https://....supabase.co)"
+              class="w-full px-2.5 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-zinc-300" />
+            <input id="sync-anon" type="password" value="${escapeHtmlAttr(cfg.anonKey)}" placeholder="Anon / Public Key"
+              class="w-full px-2.5 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-zinc-300" />
+            <div class="flex gap-1.5">
+              <input id="sync-secret" type="password" value="${escapeHtmlAttr(cfg.syncKey || '')}" placeholder="Sync-Key (für Cloud-Tabellen / RLS)"
+                onkeydown="if(event.key==='Enter') saveSyncSettings()"
+                class="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 focus:border-cyan-500 focus:outline-none text-xs text-zinc-300" />
+              <button type="button" title="Sync-Key anzeigen / verbergen" aria-label="Sync-Key anzeigen oder verbergen"
+                onclick="const i=document.getElementById('sync-secret'); i.type = i.type==='password' ? 'text' : 'password'"
+                class="px-2.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-300 flex items-center justify-center">${uiIcon('eye', 'w-3.5 h-3.5')}</button>
+            </div>
+            <button id="syncSaveBtn" type="button" onclick="saveSyncSettings()"
+              class="w-full py-1.5 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-500/35 text-cyan-200 font-semibold text-xs disabled:opacity-50">
+              ${cfg.syncKey ? 'Sync speichern &amp; starten' : 'Sync-Key speichern'}
+            </button>
+            <div id="syncStatusLabel" class="text-[11px] text-zinc-400 min-h-[1rem]"></div>
+          </div>
+        </details>
+      </div>`;
+  } else if (sec === 'modules') {
+    bodyHtml = renderNavSettingsInnerHtml(navSettingsModalTab);
+  } else if (sec === 'ai') {
+    bodyHtml = `<div id="backupAiSettingsAnchor">${typeof aiRenderSettingsCard === 'function' ? aiRenderSettingsCard() : '<p class="text-xs text-zinc-400">KI-Adapter nicht geladen.</p>'}</div>`;
+  } else if (sec === 'profile') {
+    bodyHtml = `${renderProfileSettingsForm()}${renderHeaderCustomizeSection()}`;
+    postRender = () => { if (typeof updateProfilePreview === 'function') updateProfilePreview(); };
+  } else if (sec === 'data') {
+    const status = getBackupReminderStatus();
+    const recoverySnaps = getLocalRecoverySnapshots();
+    const latestSnap = recoverySnaps[0] || null;
+    const syncLine = settingsHubGetSyncLine();
+    const badgeHtml = status.isDue
+      ? `<div class="rounded-xl bg-cyan-500/15 border border-cyan-500/30 px-3 py-2 text-[11px] text-cyan-300">${status.message}</div>`
+      : `<div class="rounded-xl bg-zinc-900 border border-zinc-800 px-3 py-2 text-[11px] text-zinc-400">${status.message}</div>`;
+    bodyHtml = `
+      <div class="rounded-2xl bg-zinc-900/75 border border-border p-3 space-y-2.5">
+        <div class="text-xs font-semibold text-white">${t('settingsHub.dataSummary')}</div>
+        <div class="text-[10.5px] text-zinc-400 bg-zinc-950/80 border border-zinc-800/80 rounded-xl px-2.5 py-2 space-y-1">
+          <div>
+            <strong class="text-white">${(state.workouts || []).length}</strong> Workouts ·
+            <strong class="text-white">${(state.weightHistory || []).length}</strong> Gewichtstage ·
+            <strong class="text-white">${state.logs ? Object.keys(state.logs).length : 0}</strong> Log-Tage ·
+            <strong class="text-white">${(state.recipes || []).length}</strong> Rezepte ·
+            <strong class="text-white">${(state.snacks || []).length}</strong> Snacks
+          </div>
+          <div class="${hasPendingLocalPush ? 'text-cyan-300' : 'text-zinc-500'}">${syncLine}</div>
+          <div id="storageUsageLine" class="text-zinc-500"></div>
+        </div>
+        ${badgeHtml}
+        <div class="flex items-center justify-between gap-2 rounded-xl bg-zinc-950/80 border border-zinc-800/80 px-2.5 py-2">
+          <label for="backupReminderDaysSelect" class="text-[11px] text-zinc-300">Backup-Erinnerung</label>
+          <select id="backupReminderDaysSelect" onchange="setBackupReminderDays(this.value)"
+            class="px-2 py-1 rounded-lg bg-zinc-900 border border-zinc-700 text-[11px] text-white focus:border-cyan-500 focus:outline-none">
+            ${[
+              { v: 14, l: 'Alle 14 Tage' },
+              { v: 30, l: 'Alle 30 Tage' },
+              { v: 60, l: 'Alle 60 Tage' },
+              { v: 90, l: 'Alle 90 Tage' },
+              { v: 0, l: 'Aus' }
+            ].map(o => `<option value="${o.v}" ${getBackupReminderDays() === o.v ? 'selected' : ''}>${o.l}</option>`).join('')}
+          </select>
+        </div>
+        <button type="button" onclick="exportCsvExcel()" class="w-full py-2.5 rounded-2xl bg-sky-500 hover:bg-sky-400 text-zinc-950 font-semibold text-xs transition">
+          Als Excel-Tabelle exportieren (.csv)
+        </button>
+        <button type="button" onclick="exportJsonBackup()" class="w-full py-2.5 rounded-2xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 font-semibold text-xs transition">
+          Komplett-Backup herunterladen (.json)
+        </button>
+        <label class="block w-full py-2.5 rounded-2xl bg-zinc-800 hover:bg-zinc-700 text-center text-zinc-200 font-medium text-xs cursor-pointer transition">
+          JSON-Backup wiederherstellen
+          <input type="file" accept=".json" onchange="importJsonBackup(event)" class="hidden" />
+        </label>
+        <label class="block w-full py-2.5 rounded-2xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/35 text-center text-cyan-300 font-semibold text-xs cursor-pointer transition">
+          Nur Workouts aus Backup wiederherstellen (.json)
+          <input type="file" accept=".json" onchange="importWorkoutsFromBackup(event)" class="hidden" />
+        </label>
+        ${latestSnap ? `
+        <div class="rounded-xl bg-zinc-950/80 border border-cyan-500/30 px-2.5 py-2 flex items-center justify-between gap-2">
+          <div class="text-[10px] text-zinc-300 min-w-0">
+            <div class="font-semibold text-cyan-300">Automatischer Sicherheits-Snapshot (${recoverySnaps.length})</div>
+            <div class="text-zinc-400 truncate">Letzter: ${new Date(latestSnap.createdAt).toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'), { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })} · ${(latestSnap.counts?.workouts || 0)} Wo.</div>
+          </div>
+          <button type="button" onclick="restoreLatestRecoverySnapshot()" class="px-2.5 py-1.5 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-500/35 text-cyan-200 text-[10px] font-semibold shrink-0">Wiederherstellen</button>
+        </div>` : ''}
+      </div>
+
+      <div class="rounded-2xl bg-zinc-900/75 border border-border p-3 space-y-2">
+        <div>
+          <div class="text-xs font-semibold text-white inline-flex items-center gap-1.5">${uiIcon('pin', 'w-3.5 h-3.5 text-cyan-400')}<span>Google-Zeitachse importieren (Timeline.json)</span></div>
+          <p class="text-[10px] text-zinc-400 mt-0.5 leading-relaxed">
+            Importiert Tages-km (<code class="text-zinc-300">WALKING</code>, <code class="text-zinc-300">CYCLING</code>) in Mobilität &amp; <code class="text-zinc-300">daily_health_metrics</code> sowie optional besuchte Orte in den Cloud-Sync.
+          </p>
+        </div>
+        <label class="flex items-center gap-2 text-[11px] text-zinc-300 cursor-pointer select-none">
+          <input id="tlIncludeVisits" type="checkbox" checked class="rounded border-zinc-700 bg-zinc-900 text-cyan-500 focus:ring-cyan-500" />
+          <span class="inline-flex items-center gap-1">${uiIcon('pin', 'w-3 h-3 text-zinc-400')}<span>Besuchte Orte &amp; Standorte mit importieren</span></span>
+        </label>
+        <label class="flex items-center gap-2 text-[11px] text-zinc-300 cursor-pointer select-none">
+          <input id="tlIncludeRunning" type="checkbox" class="rounded border-zinc-700 bg-zinc-900 text-cyan-500 focus:ring-cyan-500" />
+          <span class="inline-flex items-center gap-1">${uiIcon('activity', 'w-3 h-3 text-zinc-400')}<span>Laufen (<code class="text-zinc-300">RUNNING</code>) mit importieren</span></span>
+        </label>
+        <label class="flex items-center gap-2 text-[11px] text-zinc-300 cursor-pointer select-none">
+          <input id="tlOverwriteExisting" type="checkbox" class="rounded border-zinc-700 bg-zinc-900 text-cyan-500 focus:ring-cyan-500" />
+          <span>Bestehende Tages-km überschreiben</span>
+        </label>
+        <label class="block w-full py-2 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/35 text-center text-cyan-300 font-semibold text-xs cursor-pointer transition">
+          Timeline.json auswählen &amp; importieren
+          <input type="file" accept=".json,application/json" onchange="importGoogleTimelineJson(event)" class="hidden" />
+        </label>
+        <div id="tlImportStatus" class="hidden text-[11px] rounded-xl px-2.5 py-2"></div>
+      </div>
+
+      <div class="rounded-2xl bg-zinc-900/75 border border-border p-3 flex flex-wrap items-center justify-between gap-2">
+        <button type="button" onclick="confirmClearAppCache()" class="px-3 py-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/35 text-rose-300 text-xs font-semibold transition">${t('settingsHub.cacheResetBtn')}</button>
+        <button type="button" onclick="closeModal(); onHeaderVersionClick(true)" class="px-2.5 py-2 rounded-xl bg-zinc-950 border border-border text-[11px] font-mono text-zinc-400 hover:text-zinc-200 transition">${t('settingsHub.versionCheck')} (${APP_VERSION})</button>
+      </div>`;
+    postRender = () => { if (typeof renderStorageUsageLine === 'function') renderStorageUsageLine(); };
+  }
+
+  openModal(`
+    <div class="space-y-3.5">
+      <div class="flex items-start justify-between gap-2">
+        <div>
+          <h3 class="text-base font-semibold text-white">${t('settingsHub.title')}</h3>
+          <p class="text-[11px] text-zinc-400 mt-0.5">${t('settingsHub.subtitle')}</p>
+        </div>
+        <button type="button" onclick="closeModal()" aria-label="${t('common.close')}" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
+      </div>
+      ${navHtml}
+      <div class="space-y-3.5">${bodyHtml}</div>
+      <div class="flex justify-end pt-1">
+        <button type="button" onclick="closeModal()" class="w-full py-2.5 rounded-2xl bg-cyan-400 hover:bg-cyan-300 text-zinc-950 font-semibold text-xs transition">${t('common.done')}</button>
+      </div>
+    </div>
+  `);
+  if (typeof postRender === 'function') postRender();
 }
 
 function openNavSettingsModal(tabOverride) {
-  closeHeaderMenu();
-  if (tabOverride === 'modules' || tabOverride === 'layout') navSettingsModalTab = tabOverride;
-  const activeTab = navSettingsModalTab;
+  openSettingsHub('modules', tabOverride);
+}
 
+function renderNavSettingsInnerHtml(activeTab) {
   const tabSwitcher = `
     <div class="grid grid-cols-2 gap-1 p-1 rounded-2xl bg-zinc-900 border border-border">
-      <button type="button" onclick="setNavSettingsTab('modules')" class="py-2 rounded-xl text-xs font-semibold transition ${activeTab === 'modules' ? 'bg-cyan-500 text-zinc-950' : 'text-zinc-400 hover:text-white'}">${t('navSettings.tabModules')}</button>
-      <button type="button" onclick="setNavSettingsTab('layout')" class="py-2 rounded-xl text-xs font-semibold transition ${activeTab === 'layout' ? 'bg-cyan-500 text-zinc-950' : 'text-zinc-400 hover:text-white'}">${t('navSettings.tabLayout')}</button>
+      <button type="button" onclick="setNavSettingsTab('modules')" class="py-2 rounded-xl text-xs font-semibold transition ${activeTab === 'modules' ? 'bg-cyan-500 text-zinc-950' : 'text-zinc-400 hover:text-white'}">${t('settingsHub.subModules')}</button>
+      <button type="button" onclick="setNavSettingsTab('layout')" class="py-2 rounded-xl text-xs font-semibold transition ${activeTab === 'layout' ? 'bg-cyan-500 text-zinc-950' : 'text-zinc-400 hover:text-white'}">${t('settingsHub.subLayout')}</button>
     </div>`;
 
   let bodyHtml = '';
@@ -28495,37 +28603,11 @@ function openNavSettingsModal(tabOverride) {
       </div>
       <div class="pt-2 border-t border-border flex flex-wrap items-center justify-between gap-2">
         <button type="button" onclick="resetNavConfig()" class="text-[11px] text-zinc-400 hover:text-white transition">${t('navSettings.resetLayout')}</button>
-        <button type="button" onclick="openBackupModal('ai')" class="px-3 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-[11px] font-semibold text-cyan-300 transition">KI-Anbieter &amp; API-Key</button>
+        <button type="button" onclick="openSettingsHub('ai')" class="px-3 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-[11px] font-semibold text-cyan-300 transition">KI-Anbieter &amp; API-Key</button>
       </div>`;
   }
 
-  const quickLinksHtml = `
-    <div class="grid grid-cols-2 sm:grid-cols-3 gap-1.5 pt-2 border-t border-border">
-      <button type="button" onclick="closeModal(); openProfileModal()" class="px-2.5 py-2 rounded-xl bg-zinc-900/75 hover:bg-zinc-800 border border-border text-[11px] font-medium text-zinc-200 transition">${t('navSettings.quickProfile')}</button>
-      <button type="button" onclick="closeModal(); openBackupModal()" class="px-2.5 py-2 rounded-xl bg-zinc-900/75 hover:bg-zinc-800 border border-border text-[11px] font-medium text-zinc-200 transition">${t('navSettings.quickBackup')}</button>
-      <button type="button" onclick="closeModal(); openHeaderCustomizeModal()" class="px-2.5 py-2 rounded-xl bg-zinc-900/75 hover:bg-zinc-800 border border-border text-[11px] font-medium text-zinc-200 transition">${t('navSettings.quickHeaderIcons')}</button>
-      <button type="button" onclick="toggleAppTheme(); openNavSettingsModal()" class="px-2.5 py-2 rounded-xl bg-zinc-900/75 hover:bg-zinc-800 border border-border text-[11px] font-medium text-zinc-200 transition">${t('navSettings.quickTheme')}</button>
-      <button type="button" onclick="toggleAppLanguage(); openNavSettingsModal()" class="px-2.5 py-2 rounded-xl bg-zinc-900/75 hover:bg-zinc-800 border border-border text-[11px] font-medium text-zinc-200 transition">DE / EN</button>
-      <button type="button" onclick="closeModal(); onHeaderVersionClick(true)" class="px-2.5 py-2 rounded-xl bg-zinc-900/75 hover:bg-zinc-800 border border-border text-[11px] font-mono text-zinc-400 hover:text-zinc-200 transition">${APP_VERSION}</button>
-    </div>`;
-
-  openModal(`
-    <div class="space-y-4">
-      <div class="flex items-start justify-between gap-2">
-        <div>
-          <h3 class="text-base font-semibold text-white">${t('navSettings.title')}</h3>
-          <p class="text-[11px] text-zinc-400 mt-0.5">${t('navSettings.subtitle')}</p>
-        </div>
-        <button type="button" onclick="closeModal()" aria-label="${t('common.close')}" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
-      </div>
-      ${tabSwitcher}
-      <div class="space-y-4">${bodyHtml}</div>
-      ${quickLinksHtml}
-      <div class="flex justify-end pt-1">
-        <button type="button" onclick="closeModal()" class="w-full py-2.5 rounded-2xl bg-cyan-400 hover:bg-cyan-300 text-zinc-950 font-semibold text-xs transition">${t('common.done')}</button>
-      </div>
-    </div>
-  `);
+  return `<div class="space-y-3.5">${tabSwitcher}<div class="space-y-3.5">${bodyHtml}</div></div>`;
 }
 
 async function initStorageProtection() {
@@ -33162,7 +33244,9 @@ function setAppLanguage(nextLang, opts = {}) {
 function setAppLang(nextLang, opts) { return setAppLanguage(nextLang, opts); }
 
 function toggleAppLanguage() {
-  setAppLanguage(appLang === 'en' ? 'de' : 'en');
+  const order = ['de', 'en', 'es'];
+  const idx = order.indexOf(appLang);
+  setAppLanguage(order[(idx + 1) % order.length]);
 }
 
 const THEME_STORAGE_KEY = 'fuel_and_flow_theme';

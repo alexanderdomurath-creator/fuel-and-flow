@@ -68,18 +68,16 @@ let saCatEditingId = '';
 
 // ---------- Grundlagen ----------
 function saEquipmentEnabled() {
-  if (typeof isModuleEnabled === 'function') return isModuleEnabled('sportEquipment');
-  return !!(state && state.settings && state.settings.modules && state.settings.modules.sportReceipts === true);
+  return typeof isModuleEnabled === 'function' ? isModuleEnabled('sportEquipment') : false;
 }
 
 function saEnabled() {
-  if (typeof isModuleEnabled === 'function') return isModuleEnabled('sportEquipment') || isModuleEnabled('sportDiagnostics');
-  return !!(state && state.settings && state.settings.modules && state.settings.modules.sportReceipts === true);
+  return typeof isModuleEnabled === 'function' ? (isModuleEnabled('sportEquipment') || isModuleEnabled('sportDiagnostics')) : false;
 }
 
 function saEnsureState() {
   if (!state.settings || typeof state.settings !== 'object') state.settings = {};
-  if (!state.settings.modules || typeof state.settings.modules !== 'object' || Array.isArray(state.settings.modules)) state.settings.modules = { sportReceipts: false };
+  if (!state.settings.modules || typeof state.settings.modules !== 'object' || Array.isArray(state.settings.modules)) state.settings.modules = {};
   if (!Array.isArray(state.sportAssets)) state.sportAssets = [];
   if (!Array.isArray(state.sportDocuments)) state.sportDocuments = [];
   saEnsureCategories();
@@ -480,12 +478,7 @@ function saDeleteCategory(id) {
 function saToggleEnabled() {
   saEnsureState();
   if (typeof setModuleEnabled === 'function') {
-    const next = !saEquipmentEnabled();
-    setModuleEnabled('sportEquipment', next);
-  } else {
-    state.settings.modules.sportReceipts = !saEnabled();
-    saveState();
-    render();
+    setModuleEnabled('sportEquipment', !saEquipmentEnabled());
   }
   saView = { mode: 'list', id: null };
 }
