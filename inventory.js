@@ -3686,7 +3686,20 @@ function invStockCountHtml() {
 function invStockRowsHtml() {
   const _t = typeof t === 'function' ? t : (k) => k;
   const list = invFilteredStockItems();
-  if (!list.length) return `<p class="text-sm text-zinc-500 text-center py-8">${_t('inv.stockEmpty')}</p>`;
+  if (!list.length) {
+    const totalActiveInv = Object.values(state.inventory || {}).filter(invIsActiveItem).length;
+    if (totalActiveInv === 0 && !String(invStockFilter || '').trim() && typeof onboardingRenderEmptyState === 'function') {
+      return onboardingRenderEmptyState('inventory', {
+        titleFallback: 'Noch kein Vorrat erfasst.',
+        bodyFallback: 'Trag 2–3 Dinge ein, die du immer zu Hause hast. Sobald du kochst, zieht ember die Mengen automatisch hier ab und warnt vor dem Ablaufdatum.',
+        primaryFallback: '+ Erstes Item anlegen',
+        primaryOnClick: 'invOpenStockAddForm()',
+        secondaryFallback: 'Vorrat per Foto/Bon erfassen',
+        secondaryOnClick: "openReceiptScanModal('stock')"
+      });
+    }
+    return `<p class="text-sm text-zinc-500 text-center py-8">${_t('inv.stockEmpty')}</p>`;
+  }
   return list.map(it => {
     const min = Number(it.minThresholdGrams) || 0;
     const noStock = !(Number(it.currentGrams) > 0);

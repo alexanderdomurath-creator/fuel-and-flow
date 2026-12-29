@@ -1310,7 +1310,7 @@ function generateAppIconDataUrl(size) {
   return canvas.toDataURL('image/png');
 }
 
-const APP_VERSION = 'v20261229-641';
+const APP_VERSION = 'v20261229-642';
 let appVersionStatus = 'checking'; // 'checking' | 'current' | 'outdated' | 'offline'
 let appRemoteVersion = '';
 let appVersionLastCheckMs = 0;
@@ -9596,6 +9596,18 @@ function setDayEntryMeal(entryId, meal) {
 
 function renderGroupedMealEntries(log) {
   if (!log || !Array.isArray(log.entries) || log.entries.length === 0) {
+    if (typeof onboardingRenderEmptyState === 'function') {
+      const ds = String(state.selectedDate || getTodayStr()).replace(/'/g, "\\'");
+      return onboardingRenderEmptyState('calories', {
+        compact: true,
+        titleFallback: 'Dein Tag ist noch offen.',
+        bodyFallback: 'Logge deine erste Mahlzeit, um Ringe und Makros live zu starten. Ein Barcode-Scan oder kurzes Foto reicht – kein langes Suchen.',
+        primaryFallback: '+ Mahlzeit loggen',
+        primaryOnClick: `openCaptureDirectHub('${ds}')`,
+        secondaryFallback: 'Per Barcode scannen',
+        secondaryOnClick: `openBarcodeModal('log', '${ds}')`
+      });
+    }
     return `<p class="text-xs text-zinc-500">Noch keine Mahlzeiten für ${formatDisplayDate(state.selectedDate)} eingetragen.</p>`;
   }
   return `
@@ -21137,21 +21149,34 @@ function openShoppingListModal() {
             </div>
           ` : ''}
         ` : `
-          <div class="rounded-3xl bg-card border border-dashed border-zinc-700 p-8 text-center space-y-3 mt-6">
-            <div class="flex justify-center">${uiIcon('cart', 'w-12 h-12 text-zinc-500')}</div>
-            <p class="text-sm font-medium text-zinc-200">Deine Einkaufsliste ist noch leer</p>
-            <p class="text-xs text-zinc-400">Füge unten einen Artikel hinzu oder fülle sie direkt aus deinem Wochenplan bzw. deinen Rezepten.</p>
-            <div class="flex justify-center gap-2 pt-1">
-              <button type="button" onclick="buildShoppingListFromPlan(7)"
-                class="px-3.5 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-zinc-950 font-semibold text-xs inline-flex items-center gap-1.5 transition">
-                ${uiIcon('calendar', 'w-3.5 h-3.5')}<span>Aus Wochenplan</span>
-              </button>
-              <button type="button" onclick="toggleShoppingImportDrawer()"
-                class="px-3.5 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 font-semibold text-xs inline-flex items-center gap-1.5 transition">
-                ${uiIcon('book', 'w-3.5 h-3.5')}<span>Rezepte wählen</span>
-              </button>
+          ${typeof onboardingRenderEmptyState === 'function' ? `
+            <div class="mt-6">
+              ${onboardingRenderEmptyState('shopping', {
+                titleFallback: 'Alles da – nichts auf der Liste.',
+                bodyFallback: 'Füge fehlende Zutaten direkt hinzu oder plane dein nächstes Rezept. Nach dem Einkauf schiebst du alles mit einem Tipp ins Lager.',
+                primaryFallback: '+ Artikel hinzufügen',
+                primaryOnClick: "const i=document.getElementById('shopping-manual-input');if(i){i.focus();i.scrollIntoView({behavior:'smooth',block:'center'});}",
+                secondaryFallback: 'Aus Lager nachfüllen',
+                secondaryOnClick: "if(typeof invLowStockToShoppingList==='function')invLowStockToShoppingList();else toggleShoppingImportDrawer();"
+              })}
             </div>
-          </div>
+          ` : `
+            <div class="rounded-3xl bg-card border border-dashed border-zinc-700 p-8 text-center space-y-3 mt-6">
+              <div class="flex justify-center">${uiIcon('cart', 'w-12 h-12 text-zinc-500')}</div>
+              <p class="text-sm font-medium text-zinc-200">Deine Einkaufsliste ist noch leer</p>
+              <p class="text-xs text-zinc-400">Füge unten einen Artikel hinzu oder fülle sie direkt aus deinem Wochenplan bzw. deinen Rezepten.</p>
+              <div class="flex justify-center gap-2 pt-1">
+                <button type="button" onclick="buildShoppingListFromPlan(7)"
+                  class="px-3.5 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-zinc-950 font-semibold text-xs inline-flex items-center gap-1.5 transition">
+                  ${uiIcon('calendar', 'w-3.5 h-3.5')}<span>Aus Wochenplan</span>
+                </button>
+                <button type="button" onclick="toggleShoppingImportDrawer()"
+                  class="px-3.5 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 font-semibold text-xs inline-flex items-center gap-1.5 transition">
+                  ${uiIcon('book', 'w-3.5 h-3.5')}<span>Rezepte wählen</span>
+                </button>
+              </div>
+            </div>
+          `}
         `}
 
         ${recentItems.length > 0 ? `
@@ -28813,7 +28838,10 @@ function openSettingsHub(sectionOverride, subTabOverride) {
 
       <div class="rounded-2xl bg-zinc-900/75 border border-border p-3 flex flex-wrap items-center justify-between gap-2">
         <button type="button" onclick="confirmClearAppCache()" class="px-3 py-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/35 text-rose-300 text-xs font-semibold transition">${t('settingsHub.cacheResetBtn')}</button>
-        <button type="button" onclick="closeModal(); onHeaderVersionClick(true)" class="px-2.5 py-2 rounded-xl bg-zinc-950 border border-border text-[11px] font-mono text-zinc-400 hover:text-zinc-200 transition">${t('settingsHub.versionCheck')} (${APP_VERSION})</button>
+        <div class="flex items-center gap-2 flex-wrap">
+          <button type="button" onclick="if(typeof onboardingRestartFromSettings==='function')onboardingRestartFromSettings();" class="px-3 py-2 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/35 text-cyan-300 text-xs font-semibold transition">${t('onboarding.restartBtn')}</button>
+          <button type="button" onclick="closeModal(); onHeaderVersionClick(true)" class="px-2.5 py-2 rounded-xl bg-zinc-950 border border-border text-[11px] font-mono text-zinc-400 hover:text-zinc-200 transition">${t('settingsHub.versionCheck')} (${APP_VERSION})</button>
+        </div>
       </div>`;
     postRender = () => { if (typeof renderStorageUsageLine === 'function') renderStorageUsageLine(); };
   }

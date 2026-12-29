@@ -5309,7 +5309,17 @@ function renderSportTab() {
         ${workouts.length > 0 ? `<button type="button" onclick="setSportSegment('bibliothek','sec-sport-history')" class="text-xs font-semibold text-cyan-300 hover:text-cyan-200 py-1 transition">${workouts.length > recent.length ? _spT('sp.viewAllCount', { n: workouts.length }) : _spT('sp.historySearch')} ›</button>` : ''}
       </div>
       ${recent.length === 0
-        ? `<p class="text-xs text-zinc-500">${_spT('sp.noSessionsYet')}</p>`
+        ? (typeof onboardingRenderEmptyState === 'function'
+          ? onboardingRenderEmptyState('training', {
+              compact: true,
+              titleFallback: 'Noch kein Workout heute.',
+              bodyFallback: 'Tracke dein Training oder deinen Lauf, damit dein Verbrauch direkt in deine Kalorienbilanz fließt und deine Ringe mitwachsen.',
+              primaryFallback: '+ Workout starten',
+              primaryOnClick: "runFitnessStartAction('new')",
+              secondaryFallback: 'Aktivität schnell eintragen',
+              secondaryOnClick: 'openCardioQuickLogModal()'
+            })
+          : `<p class="text-xs text-zinc-500">${_spT('sp.noSessionsYet')}</p>`)
         : recent.map(renderWorkoutCard).join('')}
     </section>`;
 

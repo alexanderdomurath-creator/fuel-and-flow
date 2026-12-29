@@ -1639,6 +1639,17 @@ function matDirRowsHtml() {
     if (matDirFilter === 'pharmacy' && typeof phOpenAddModal === 'function') {
       return `<div class="text-center py-8 space-y-2"><p class="text-sm text-zinc-500">${typeof t === 'function' ? t('mat.phEmpty') : 'Noch keine Medikamente in der Hausapotheke.'}</p><button type="button" onclick="phOpenAddModal({ type: 'medication' })" class="px-3.5 py-2 rounded-xl bg-violet-500 hover:bg-violet-400 text-zinc-950 text-xs font-bold transition">${typeof t === 'function' ? t('mat.phAddFirst') : '+ Erstes Medikament anlegen'}</button></div>`;
     }
+    const totalActiveInv = Object.values(state.inventory || {}).filter(it => it && it.is_deleted !== true && it.archived !== true).length;
+    if (totalActiveInv === 0 && !String(matDirQ || '').trim() && typeof onboardingRenderEmptyState === 'function') {
+      return onboardingRenderEmptyState('inventory', {
+        titleFallback: 'Noch kein Vorrat erfasst.',
+        bodyFallback: 'Trag 2–3 Dinge ein, die du immer zu Hause hast. Sobald du kochst, zieht ember die Mengen automatisch hier ab und warnt vor dem Ablaufdatum.',
+        primaryFallback: '+ Erstes Item anlegen',
+        primaryOnClick: 'invOpenStockAddForm()',
+        secondaryFallback: 'Vorrat per Foto/Bon erfassen',
+        secondaryOnClick: "openReceiptScanModal('stock')"
+      });
+    }
     return `<p class="text-sm text-zinc-500 text-center py-8">${typeof t === 'function' ? t('mat.emptyFilter') : 'Keine Artikel für diese Auswahl.'}</p>`;
   }
   return rows.map(({ m, it }) => {
