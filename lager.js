@@ -505,13 +505,13 @@ function invCatBuiltin(id, field, value) {
   invOpenCategoryModal();
 }
 
-function invCatDelete(i) {
+async function invCatDelete(i) {
   invEnsureState();
   const list = invCustomCategories();
   const c = list[i];
   if (!c) return;
   const n = Object.values(state.inventory).filter(it => it.category === c.id).length;
-  if (n && !confirm(typeof t === 'function' ? t('lg.catDelConfirm', { id: c.id, n }) : `„${c.id}“ wird von ${n} Artikel(n) verwendet. Diese fallen auf die automatische Zuordnung zurück. Löschen?`)) return;
+  if (n && !(await showConfirmDialogAsync({ title: 'Kategorie löschen?', confirmLabel: 'Löschen', message: typeof t === 'function' ? t('lg.catDelConfirm', { id: c.id, n }) : `„${c.id}“ wird von ${n} Artikel(n) verwendet. Diese fallen auf die automatische Zuordnung zurück. Löschen?` }))) return;
   Object.values(state.inventory).forEach(it => { if (it.category === c.id) { delete it.category; it.lastUpdated = new Date().toISOString(); } });
   state.settings.invCategories = list.filter((_, k) => k !== i);
   saveState();

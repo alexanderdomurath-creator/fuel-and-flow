@@ -1304,7 +1304,7 @@ function generateAppIconDataUrl(size) {
   return canvas.toDataURL('image/png');
 }
 
-const APP_VERSION = 'v20261228-624';
+const APP_VERSION = 'v20261229-625';
 let appVersionStatus = 'checking'; // 'checking' | 'current' | 'outdated' | 'offline'
 let appRemoteVersion = '';
 let appVersionLastCheckMs = 0;
@@ -1575,8 +1575,9 @@ function confirmPastDayEdit(dateStr, onProceed, opts = {}) {
     return true;
   }
   if (typeof onProceed !== 'function' || typeof showConfirmDialog !== 'function' || typeof document === 'undefined' || typeof document.createElement !== 'function') {
-    const ok = typeof confirm === 'function'
-      ? confirm(`Du änderst einen zurückliegenden Tag (${formatDisplayDate(d)}). Wirklich fortfahren?`)
+    const nativeConfirm = typeof globalThis !== 'undefined' && typeof globalThis.confirm === 'function' ? globalThis.confirm : null;
+    const ok = nativeConfirm
+      ? nativeConfirm(`Du änderst einen zurückliegenden Tag (${formatDisplayDate(d)}). Wirklich fortfahren?`)
       : false;
     if (ok) pastDayUnlockedDate = d;
     return ok;
@@ -3311,10 +3312,10 @@ function createLocalRecoverySnapshot(reason = 'cloud-load') {
   }
 }
 
-function restoreLatestRecoverySnapshot() {
+async function restoreLatestRecoverySnapshot() {
   const snaps = getLocalRecoverySnapshots();
   if (!snaps.length) {
-    alert('Kein lokaler Sicherheits-Snapshot vorhanden.');
+    showAlertDialog('Kein lokaler Sicherheits-Snapshot vorhanden.');
     return false;
   }
   const latest = snaps[0];
@@ -3322,11 +3323,11 @@ function restoreLatestRecoverySnapshot() {
   const when = latest.createdAt
     ? new Date(latest.createdAt).toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'), { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
     : 'unbekannt';
-  const ok = confirm(
+  const ok = await showConfirmDialogAsync({ title: 'Snapshot wiederherstellen', confirmLabel: 'Wiederherstellen', message:
     `Lokalen Sicherheits-Snapshot vom ${when} wiederherstellen?\n\n` +
     `Enthalten: ${c.workouts || 0} Workouts, ${c.weights || 0} Gewichtstage, ${c.logs || 0} Log-Tage, ${c.recipes || 0} Rezepte.\n\n` +
     `Der aktuelle Stand wird zuvor ebenfalls als Snapshot gesichert.`
-  );
+  });
   if (!ok) return false;
   createLocalRecoverySnapshot('pre-restore');
   const keepDate = state?.selectedDate || getTodayStr();
@@ -3787,13 +3788,13 @@ async function pushStateToCloud(useKeepalive = false, showAlert = false) {
   clearTimeout(syncTimer);
   const cfg = getSyncConfig();
   if (!cfg || !cfg.url || !cfg.anonKey || !cfg.syncKey) {
-    if (showAlert) alert('Bitte zuerst Supabase URL, Key und Sync-Key eintragen.');
+    if (showAlert) showAlertDialog('Bitte zuerst Supabase URL, Key und Sync-Key eintragen.');
     return;
   }
 
   if (typeof DemoStorage !== 'undefined' && DemoStorage.isActive() && cfg.syncKey !== 'demo-sandbox') {
     setSyncStatusText('Sandbox-Modus aktiv – kein echter Cloud-Upload', true, 'error');
-    if (showAlert) alert('Im Demo-/Sandbox-Modus werden Cloud-Anfragen lokal abgefangen. Beende zuerst den Demo-Modus über „Demo beenden“, um echte Daten zu senden.');
+    if (showAlert) showAlertDialog('Im Demo-/Sandbox-Modus werden Cloud-Anfragen lokal abgefangen. Beende zuerst den Demo-Modus über „Demo beenden“, um echte Daten zu senden.');
     return;
   }
 
@@ -3801,7 +3802,7 @@ async function pushStateToCloud(useKeepalive = false, showAlert = false) {
     setPendingLocalPush(true);
     const cnt = syncMeta.pendingCount;
     setSyncStatusText(`Offline · lokal gespeichert (${cnt} offen)`, false, 'offline');
-    if (showAlert) alert('📡 Du bist aktuell offline. Alle Änderungen sind sicher lokal gespeichert und werden automatisch abgeglichen, sobald wieder Verbindung besteht.');
+    if (showAlert) showAlertDialog('📡 Du bist aktuell offline. Alle Änderungen sind sicher lokal gespeichert und werden automatisch abgeglichen, sobald wieder Verbindung besteht.');
     return;
   }
 
@@ -3861,7 +3862,7 @@ async function pushStateToCloud(useKeepalive = false, showAlert = false) {
         if (e && e.isAuthExpired) {
           setPendingLocalPush(true);
           handleSyncAuthExpired('head_before_push', 'GET');
-          if (showAlert) alert('⚠️ ' + e.message);
+          if (showAlert) showAlertDialog('⚠️ ' + e.message);
           return;
         }
         // Bei Timeout/Netzwerkfehler beim Vorab-Check unten normal weiter bzw. als Fehler abfangen
@@ -3945,7 +3946,7 @@ async function pushStateToCloud(useKeepalive = false, showAlert = false) {
         if (wasOfflineQueue && fullyCleared && typeof showToast === 'function') {
           showToast('☁️ Offline-Änderungen erfolgreich synchronisiert');
         }
-        if (showAlert) alert(`✅ In Cloud gesichert: ${wCount} Workouts, ${(state.weightHistory || []).length} Gewichtstage, ${(state.recipes || []).length} Rezepte (${payloadKB} KB).`);
+        if (showAlert) showAlertDialog(`✅ In Cloud gesichert: ${wCount} Workouts, ${(state.weightHistory || []).length} Gewichtstage, ${(state.recipes || []).length} Rezepte (${payloadKB} KB).`);
         lastAttemptErr = null;
         break;
       } catch (err) {
@@ -3979,13 +3980,13 @@ async function pushStateToCloud(useKeepalive = false, showAlert = false) {
         setSyncStatusText(`Offline · lokal gespeichert (${syncMeta.pendingCount} offen)`, false, 'offline');
       } else if (lastAttemptErr.isAuthExpired) {
         handleSyncAuthExpired('push', 'POST');
-        if (showAlert) alert('⚠️ ' + lastAttemptErr.message);
+        if (showAlert) showAlertDialog('⚠️ ' + lastAttemptErr.message);
       } else {
         const diagTxt = formatSyncDiagnosticSummary(lastSyncDiagnostics);
         setSyncStatusText(`Push-Fehler: ${lastAttemptErr.message}`, true);
         if (isTransientSyncError(lastAttemptErr)) scheduleSyncRetry();
         if (showAlert) {
-          alert(`❌ Cloud-Upload fehlgeschlagen: ${lastAttemptErr.message}${diagTxt ? `\n\nDiagnose: ${diagTxt}` : ''}`);
+          showAlertDialog(`❌ Cloud-Upload fehlgeschlagen: ${lastAttemptErr.message}${diagTxt ? `\n\nDiagnose: ${diagTxt}` : ''}`);
         }
       }
     }
@@ -4010,14 +4011,14 @@ async function pullStateFromCloud(forceOverwrite = false, opts = {}) {
   if (typeof DemoStorage !== 'undefined' && DemoStorage.isActive() && cfg.syncKey !== 'demo-sandbox') {
     setSyncStatusText('Sandbox-Modus aktiv – kein echter Cloud-Sync', true, 'error');
     if (forceOverwrite || fromLogin) {
-      alert('Im isolierten Demo-/Sandbox-Modus werden Cloud-Anfragen lokal abgefangen. Beende zuerst den Demo-Modus über „Demo beenden“, um deinen persönlichen Sync-Key zu laden.');
+      showAlertDialog('Im isolierten Demo-/Sandbox-Modus werden Cloud-Anfragen lokal abgefangen. Beende zuerst den Demo-Modus über „Demo beenden“, um deinen persönlichen Sync-Key zu laden.');
     }
     return { ok: false, reason: 'demo_active' };
   }
   if (isAppOffline()) {
     const cnt = syncMeta.pendingCount;
     setSyncStatusText(cnt > 0 ? `Offline · lokal gespeichert (${cnt} offen)` : 'Offline · lokal gespeichert', false, 'offline');
-    if (forceOverwrite || fromLogin) alert('📡 Du bist aktuell offline – Cloud-Download nicht möglich.');
+    if (forceOverwrite || fromLogin) showAlertDialog('📡 Du bist aktuell offline – Cloud-Download nicht möglich.');
     return { ok: false, reason: 'offline' };
   }
   if (isSyncInFlight || isPushInFlight) {
@@ -4065,16 +4066,16 @@ async function pullStateFromCloud(forceOverwrite = false, opts = {}) {
     if (!Array.isArray(rows) || !rows.length) {
       if (forceOverwrite) {
         setSyncStatusText('Kein Cloud-Stand für diesen Sync-Key gefunden', true);
-        alert('ℹ️ Unter diesem Sync-Key wurde in der Cloud kein Datenstand gefunden.\n\nDeine lokalen Daten bleiben unverändert. Falls du dieses Gerät zuerst sichern möchtest, tippe auf „↑ Senden“.');
+        showAlertDialog('ℹ️ Unter diesem Sync-Key wurde in der Cloud kein Datenstand gefunden.\n\nDeine lokalen Daten bleiben unverändert. Falls du dieses Gerät zuerst sichern möchtest, tippe auf „↑ Senden“.');
         return { ok: false, reason: 'not_found' };
       }
       const localCounts = summarizeStateCounts(state);
       if (fromLogin && localCounts.total > 0) {
-        const shouldCreate = confirm(
+        const shouldCreate = await showConfirmDialogAsync({ title: 'Neuen Cloud-Stand anlegen?', confirmLabel: 'Hochladen', message:
           `Unter diesem Sync-Key existiert noch kein Cloud-Stand.\n\n` +
           `Auf diesem Gerät liegen: ${localCounts.workouts} Workouts, ${localCounts.weights} Gewichtstage, ${localCounts.logs} Log-Tage, ${localCounts.recipes} Rezepte.\n\n` +
           `Möchtest du diesen lokalen Stand als neuen Cloud-Stand unter diesem Sync-Key hochladen? (Bei Tippfehler im Key: Abbrechen wählen.)`
-        );
+        });
         if (!shouldCreate) {
           setSyncStatusText('Kein Cloud-Stand gefunden – lokale Daten behalten', true);
           return { ok: false, reason: 'cancelled' };
@@ -4093,7 +4094,7 @@ async function pullStateFromCloud(forceOverwrite = false, opts = {}) {
     if (!validation.ok) {
       setSyncStatusText(`Ungültiger Cloud-Stand (${validation.reason})`, true);
       if (forceOverwrite || fromLogin) {
-        alert(`❌ Cloud-Abruf abgebrochen: Der Cloud-Datenstand ist leer oder ungültig (${validation.reason}). Deine lokalen Daten bleiben geschützt.`);
+        showAlertDialog(`❌ Cloud-Abruf abgebrochen: Der Cloud-Datenstand ist leer oder ungültig (${validation.reason}). Deine lokalen Daten bleiben geschützt.`);
       }
       return { ok: false, reason: 'invalid_payload' };
     }
@@ -4122,12 +4123,12 @@ async function pullStateFromCloud(forceOverwrite = false, opts = {}) {
         fromLogin
       );
       if (hasDivergence) {
-        const proceed = confirm(
+        const proceed = await showConfirmDialogAsync({ title: 'Cloud-Stand laden?', confirmLabel: 'Laden', message:
           `Cloud-Stand auf dieses Gerät laden?\n\n` +
           `Lokal: ${localCounts.workouts} Workouts · ${localCounts.weights} Gewichtstage · ${localCounts.logs} Log-Tage · ${localCounts.recipes} Rezepte\n` +
           `Cloud: ${remoteCounts.workouts} Workouts · ${remoteCounts.weights} Gewichtstage · ${remoteCounts.logs} Log-Tage · ${remoteCounts.recipes} Rezepte\n\n` +
           `Vor dem Laden wird automatisch ein lokaler Sicherheits-Snapshot erstellt.`
-        );
+        });
         if (!proceed) {
           setSyncStatusText('Laden abgebrochen – lokale Daten behalten');
           return { ok: false, reason: 'cancelled' };
@@ -4147,7 +4148,7 @@ async function pullStateFromCloud(forceOverwrite = false, opts = {}) {
       const gCount = (state.weightHistory || []).length;
       const rCount = (state.recipes || []).length;
       setSyncStatusText(`Geladen (${wCount} Wo. · ${new Date().toLocaleTimeString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'), { hour: '2-digit', minute: '2-digit' })})`);
-      alert(wCount > 0
+      showAlertDialog(wCount > 0
         ? `✅ Aus Cloud geladen: ${wCount} Workouts, ${gCount} Gewichtstage, ${rCount} Rezepte.`
         : `ℹ️ Aus Cloud geladen (${gCount} Gewichtstage, ${rCount} Rezepte), aber aktuell 0 Workouts in der Cloud.\n\nBitte am Desktop unter „Backup“ einmal auf „↑ Senden“ tippen und dann hier erneut auf „↓ Laden“.`);
       return { ok: true, action: 'loaded' };
@@ -4205,7 +4206,7 @@ async function pullStateFromCloud(forceOverwrite = false, opts = {}) {
     } else if (err && err.isAuthExpired) {
       handleSyncAuthExpired('pull', 'GET');
       if (forceOverwrite || fromLogin) {
-        alert('⚠️ ' + err.message);
+        showAlertDialog('⚠️ ' + err.message);
       }
       return { ok: false, reason: 'auth_expired', message: err.message };
     } else {
@@ -4220,7 +4221,7 @@ async function pullStateFromCloud(forceOverwrite = false, opts = {}) {
       });
       setSyncStatusText(`Pull-Fehler: ${err.message}`, true);
       if (forceOverwrite || fromLogin) {
-        alert(`❌ Cloud-Download fehlgeschlagen: ${err.message}\n\nDeine lokalen Daten wurden nicht verändert.`);
+        showAlertDialog(`❌ Cloud-Download fehlgeschlagen: ${err.message}\n\nDeine lokalen Daten wurden nicht verändert.`);
       }
       if (hasPendingLocalPush && isTransientSyncError(err)) scheduleSyncRetry();
     }
@@ -4261,7 +4262,7 @@ function saveState() {
       : `⚠️ Lokales Speichern fehlgeschlagen: ${(e && e.message) || 'Unbekannter Fehler'}`;
     if (typeof setSyncStatusText === 'function') setSyncStatusText('Speicherfehler – lokal nicht gesichert', true, 'error');
     if (typeof showToast === 'function') showToast(msg);
-    if (typeof alert === 'function') alert(msg);
+    if (typeof showAlertDialog === 'function') showAlertDialog(msg);
   }
 
   if (isAppOffline()) {
@@ -4925,14 +4926,6 @@ function goBack(fromPopState = false) {
   } finally {
     isNavigatingBack = false;
   }
-}
-
-function openManageHabits(sectionId) {
-  switchTab('habits');
-  setTimeout(() => {
-    const el = document.getElementById(sectionId);
-    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  }, 60);
 }
 
 function setHeatmapMetric(metric) {
@@ -13547,20 +13540,6 @@ function addWaterMl(deltaMl, dateStr = state.selectedDate) {
   }
 }
 
-function toggleWaterGlass(glassIndex, dateStr = state.selectedDate) {
-  const log = ensureDayLog(dateStr);
-  const cur = Math.max(0, Math.round(Number(log.waterMl) || 0));
-  const targetMl = Math.max(0, Math.round(Number(glassIndex) || 1) * 250);
-  const next = cur >= targetMl && cur < targetMl + 250 ? Math.max(0, targetMl - 250) : targetMl;
-  const goal = getWaterGoalMl();
-  log.waterMl = next;
-  saveState();
-  render();
-  if (cur < goal && next >= goal) {
-    showToast(`💧 Wasserziel erreicht (${formatLitersDe(next)} L)!`);
-  }
-}
-
 function setWaterGoalMl(goalMl) {
   const clean = Math.max(500, Math.min(8000, Math.round(Number(goalMl) || 2500)));
   state.waterGoalMl = clean;
@@ -18737,11 +18716,6 @@ function logSnackToDay(snackId) {
   }
 }
 
-function toggleEditSnackGrams(snackId) {
-  editingSnackId = editingSnackId === snackId ? null : snackId;
-  render();
-}
-
 function updateSnackGrams(snackId, newGrams) {
   const snack = ensureSnacksArray().find(s => s.id === snackId);
   if (!snack) return;
@@ -20399,11 +20373,6 @@ function onShoppingInputBlur() {
 
 let shoppingQtyDraft = null;
 
-function openShoppingQtyPrompt(name, amount, unit, source = 'Manuell') {
-  quickAddShoppingItem(name, { source });
-  openShoppingListModal();
-}
-
 function closeShoppingQtyPrompt() {
   shoppingQtyDraft = null;
   shoppingDetailDraft = null;
@@ -20433,10 +20402,6 @@ function openShoppingDetailSheet(id) {
   } else {
     renderShoppingDetailSheetStandalone();
   }
-}
-
-function openEditShoppingItemQtyPrompt(id) {
-  openShoppingDetailSheet(id);
 }
 
 function closeShoppingDetailSheet() {
@@ -20748,32 +20713,10 @@ function addManualShoppingItem(event) {
   renderShoppingSuggestions('', { focused: true });
 }
 
-function toggleEditShoppingItemQty(id) {
-  editingShoppingItemId = editingShoppingItemId === id ? null : id;
-  openShoppingListModal();
-}
-
 function updateShoppingItemQty(id, newAmount) {
   const item = ensureShoppingList().find(it => it.id === id);
   if (!item) return;
   item.grams = Math.max(1, Math.round(Number(newAmount) || 1));
-  recordShoppingHistoryItem(item, false);
-  saveState();
-  render();
-  openShoppingListModal();
-}
-
-function toggleShoppingItemUnit(id) {
-  const item = ensureShoppingList().find(it => it.id === id);
-  if (!item) return;
-  const wasStk = getShoppingItemUnit(item) === 'Stk.';
-  if (wasStk) {
-    item.unit = 'g';
-    if ((Number(item.grams) || 0) <= 20) item.grams = 250;
-  } else {
-    item.unit = 'Stk.';
-    if ((Number(item.grams) || 0) >= 30) item.grams = 1;
-  }
   recordShoppingHistoryItem(item, false);
   saveState();
   render();
@@ -20856,83 +20799,6 @@ function toggleShoppingHideDone() {
   if (document.getElementById('shoppingFullscreenOverlay')) {
     openShoppingListModal();
   }
-}
-
-function renderDashboardShoppingCard() {
-  const list = ensureShoppingList();
-  const openItems = list.filter(it => it && !it.checked);
-  const doneItems = list.filter(it => it && it.checked);
-  const hideDone = isShoppingHideDone();
-  const renderRow = (it) => {
-    const qtyStr = formatShoppingQty(it);
-    const done = !!it.checked;
-    const isPulsing = it.id === shoppingHighlightItemId;
-    const icon = getShoppingItemIcon(it.name, `w-6 h-6 shrink-0 ${done ? 'text-zinc-500' : 'text-zinc-400'}`);
-    return `
-      <div data-shop-item-id="${it.id}" class="shop-longpress-item flex items-center gap-2.5 rounded-2xl px-3 py-2 border transition ${
-        done ? 'bg-zinc-900/50 border-border/60 opacity-70' : 'bg-zinc-900/90 border-border hover:border-cyan-500/35'
-      }${isPulsing ? ' shop-pulse' : ''}">
-        <button type="button" onclick="dashToggleShoppingItem('${it.id}')" aria-label="${done ? 'Wieder öffnen' : 'Abhaken'}"
-          class="w-7 h-7 shrink-0 rounded-xl border flex items-center justify-center transition ${
-            done ? 'bg-cyan-500 border-cyan-400 text-zinc-950' : 'bg-zinc-950 border-zinc-700 text-transparent hover:border-cyan-400'
-          }">${uiIcon('check', 'w-3.5 h-3.5')}</button>
-        <button type="button" onclick="dashToggleShoppingItem('${it.id}')" class="min-w-0 flex-1 flex items-center gap-2 text-left py-0.5">
-          ${icon}
-          <span class="min-w-0 flex-1">
-            <span class="block text-sm font-medium truncate ${done ? 'line-through text-zinc-400' : 'text-white'}">${escapeHtmlAttr(it.name)}</span>
-            ${it.note ? `<span class="block text-[11px] text-zinc-400 truncate">${escapeHtmlAttr(it.note)}</span>` : ''}
-          </span>
-        </button>
-        ${qtyStr ? `<span class="text-xs font-semibold ${done ? 'text-zinc-500' : 'text-cyan-400'} shrink-0">${qtyStr}</span>` : ''}
-        <button type="button" data-shop-no-lp="1" onclick="dashDeleteShoppingItem('${it.id}')" aria-label="Entfernen"
-          class="w-7 h-7 shrink-0 rounded-xl text-zinc-500 hover:text-rose-400 hover:bg-rose-500/10 flex items-center justify-center transition">${uiIcon('x', 'w-3.5 h-3.5')}</button>
-      </div>`;
-  };
-  const shownOpen = openItems.slice(0, 6);
-  const shownDone = hideDone ? [] : doneItems.slice(0, 4);
-  const hiddenCount = Math.max(0, (openItems.length - shownOpen.length) + (hideDone ? 0 : (doneItems.length - shownDone.length)));
-
-  return `
-    <section id="sec-dash-shopping" class="bg-card border border-border rounded-3xl p-4 space-y-3">
-      <div class="flex items-center justify-between gap-2">
-        <div class="flex items-center gap-2 min-w-0">
-          <span class="text-xs uppercase tracking-wider text-zinc-400 font-semibold inline-flex items-center gap-1.5">
-            ${uiIcon('cart', 'w-4 h-4 text-cyan-400 shrink-0')}<span>Einkaufswagen</span>
-          </span>
-          <span class="px-2 py-0.5 rounded-lg bg-zinc-900 border border-border text-[11px] font-medium text-zinc-300">${openItems.length} offen${doneItems.length ? ` · ${doneItems.length} erledigt` : ''}</span>
-        </div>
-        <button type="button" onclick="openShoppingListModal()" class="text-xs font-semibold text-cyan-400 hover:text-cyan-300 shrink-0 transition">Alle öffnen ›</button>
-      </div>
-      <form onsubmit="dashAddShoppingItem(event)" class="flex gap-2">
-        <input id="dash-shop-input" type="text" placeholder="Artikel hinzufügen (z. B. 500g Haferflocken) …"
-          class="flex-1 min-w-0 px-3.5 py-2.5 rounded-2xl bg-zinc-900 border border-border text-sm text-white placeholder:text-zinc-500" />
-        <button type="submit" class="px-4 py-2.5 rounded-2xl bg-cyan-500 hover:bg-cyan-400 text-zinc-950 font-bold text-sm shrink-0 transition">+</button>
-      </form>
-      ${list.length ? `
-        <div class="space-y-1.5">
-          ${shownOpen.map(renderRow).join('')}
-          ${doneItems.length > 0 ? `
-            <div class="flex items-center justify-between gap-2 ${shownOpen.length > 0 ? 'pt-1.5' : ''}">
-              <span class="text-[11px] font-medium text-zinc-500">${doneItems.length} erledigt${hideDone ? ' (ausgeblendet)' : ''}</span>
-              <button type="button" onclick="toggleShoppingHideDone()" aria-pressed="${hideDone ? 'true' : 'false'}"
-                class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-[11px] font-medium border transition ${
-                  hideDone
-                    ? 'bg-cyan-500/15 border-cyan-500/40 text-cyan-300'
-                    : 'bg-zinc-900 hover:bg-zinc-800 border-border text-zinc-400 hover:text-zinc-200'
-                }">
-                ${uiIcon(hideDone ? 'eye' : 'eyeOff', 'w-3.5 h-3.5')}
-                <span>${hideDone ? 'Erledigte einblenden' : 'Erledigte ausblenden'}</span>
-              </button>
-            </div>
-          ` : ''}
-          ${shownDone.map(renderRow).join('')}
-          ${hiddenCount > 0 ? `<button type="button" onclick="openShoppingListModal()" class="w-full py-1.5 text-xs text-zinc-400 hover:text-white transition">+ ${hiddenCount} weitere Artikel anzeigen</button>` : ''}
-        </div>
-      ` : `
-        <p class="text-xs text-zinc-500 text-center py-1">Einkaufsliste ist leer – füge oben direkt Artikel hinzu.</p>
-      `}
-    </section>
-  `;
 }
 
 function clearCheckedShoppingItems() {
@@ -21733,30 +21599,6 @@ function renderFoodTab() {
     ${typeof renderQuickRelogBar === 'function' ? renderQuickRelogBar() : ''}
     ${renderSnacksSection()}
     ${typeof renderFoodHistoryAndReporting === 'function' ? renderFoodHistoryAndReporting() : ''}
-  `;
-}
-
-function renderSearchTab() {
-  return `
-    <div class="bg-card border border-border rounded-3xl p-4 space-y-4">
-      <div>
-        <h2 class="text-base font-semibold text-white">Live Food-Datenbank</h2>
-        <p class="text-xs text-zinc-400">Parallele Suche in Open Food Facts & USDA FoodData Central</p>
-      </div>
-      <div class="flex gap-2">
-        <input id="global-food-query" type="text" placeholder="Lebensmittel eingeben (z. B. Zwiebeln, Haferflocken, Quark)..."
-          oninput="renderFoodSuggestions('global', this.value)"
-          onkeydown="if(event.key==='Enter') runGlobalFoodSearch()"
-          class="flex-1 px-3.5 py-2.5 rounded-2xl bg-zinc-900 border border-border text-sm text-white focus:outline-none focus:border-cyan-500" />
-        <button onclick="runGlobalFoodSearch()" class="px-4 py-2.5 rounded-2xl bg-cyan-500 hover:bg-cyan-400 text-zinc-950 font-semibold text-xs">
-          Suchen
-        </button>
-      </div>
-      <div id="global-food-suggestions" class="flex flex-wrap gap-1.5"></div>
-      <div id="global-food-results" class="space-y-2">
-        <p class="text-xs text-zinc-500">Gib einen Suchbegriff ein, um Live-Nährwerte pro 100g abzurufen.</p>
-      </div>
-    </div>
   `;
 }
 
@@ -23663,7 +23505,7 @@ async function importFitdaysBuffer(buf, fileName = '') {
   let updatedCount = 0;
   // Sport-Addon: Import als stornierbarer Beleg (importBatchId, raw_hash)
   const importCtx = typeof saBeginImport === 'function' ? await saBeginImport('FitDays', fileName, buf, 'weight') : null;
-  if (importCtx && importCtx.duplicate && !confirm('Diese Datei wurde bereits importiert (' + importCtx.duplicate.postingDate + '). Trotzdem erneut importieren?')) {
+  if (importCtx && importCtx.duplicate && !(await showConfirmDialogAsync({ title: 'Bereits importiert', message: 'Diese Datei wurde bereits importiert (' + importCtx.duplicate.postingDate + '). Trotzdem erneut importieren?', confirmLabel: 'Erneut importieren' }))) {
     throw new Error('Import abgebrochen – Datei bereits importiert.');
   }
   const addedDates = [];
@@ -23705,7 +23547,7 @@ async function importFitdaysCsv(event) {
     showFitdaysImportResult(res, file.name, false);
   } catch (err) {
     console.error('FitDays Import Fehler:', err);
-    alert(err && err.message && !(err instanceof TypeError) ? err.message : 'Fehler beim Lesen der FitDays-Datei: ' + (err?.message || err));
+    showAlertDialog(err && err.message && !(err instanceof TypeError) ? err.message : 'Fehler beim Lesen der FitDays-Datei: ' + (err?.message || err));
   } finally {
     if (event?.target) event.target.value = '';
   }
@@ -24071,7 +23913,7 @@ function showConfirmDialog({ title, message = '', detail = '', confirmLabel = 'B
   (cancelLabel === null ? q('[data-cd-ok]') : q('[data-cd-cancel]')).focus();
 }
 
-// Native alert() durch den App-Dialog ersetzen (einheitliches Design statt Browser-Standard)
+// Native showAlertDialog() durch den App-Dialog ersetzen (einheitliches Design statt Browser-Standard)
 function showAlertDialog(message) {
   let text = String(message === undefined || message === null ? '' : message).trim();
   const kinds = [
@@ -24091,6 +23933,72 @@ function showAlertDialog(message) {
   });
 }
 if (typeof window !== 'undefined') window.alert = showAlertDialog;
+
+function showConfirmDialogAsync(opts = {}) {
+  if (typeof showConfirmDialog !== 'function' || typeof document === 'undefined' || typeof document.createElement !== 'function') {
+    return Promise.resolve(false);
+  }
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (val) => { if (!settled) { settled = true; resolve(!!val); } };
+    showConfirmDialog({
+      ...opts,
+      onConfirm: () => finish(true),
+      onCancel: () => finish(false)
+    });
+  });
+}
+
+function showPromptDialog({ title = 'Eingabe', message = '', defaultValue = '', placeholder = '', confirmLabel = 'Speichern', cancelLabel = 'Abbrechen' } = {}) {
+  if (typeof document === 'undefined' || typeof document.createElement !== 'function') {
+    return Promise.resolve(null);
+  }
+  return new Promise((resolve) => {
+    closeConfirmDialog();
+    const prevFocus = document.activeElement;
+    const overlay = document.createElement('div');
+    overlay.id = 'confirm-dialog-backdrop';
+    overlay.className = 'fixed inset-0 z-[80] flex items-center justify-center bg-black/70 backdrop-blur-sm p-4';
+    overlay.setAttribute('role', 'dialog');
+    overlay.setAttribute('aria-modal', 'true');
+    overlay.innerHTML = `
+      <div class="w-full max-w-sm rounded-2xl bg-card border border-border shadow-2xl p-5 space-y-4">
+        <div class="space-y-1">
+          <h3 class="text-base font-bold text-white">${escapeHtmlAttr(title)}</h3>
+          ${message ? `<p class="text-xs text-zinc-400 leading-relaxed whitespace-pre-line">${escapeHtmlAttr(message)}</p>` : ''}
+        </div>
+        <input data-pd-input type="text" value="${escapeHtmlAttr(defaultValue)}" placeholder="${escapeHtmlAttr(placeholder)}"
+          class="w-full px-3 py-2.5 rounded-xl bg-zinc-900 border border-zinc-700 focus:border-cyan-400 text-sm text-white placeholder-zinc-500 focus:outline-none" />
+        <div class="flex gap-2 justify-end">
+          <button data-pd-cancel type="button" class="px-4 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-xs font-semibold text-zinc-200 transition">${escapeHtmlAttr(cancelLabel)}</button>
+          <button data-pd-ok type="button" class="px-4 py-2 rounded-xl bg-cyan-400 hover:bg-cyan-300 text-xs font-bold text-zinc-950 transition">${escapeHtmlAttr(confirmLabel)}</button>
+        </div>
+      </div>`;
+    let settled = false;
+    const cleanup = (val) => {
+      if (settled) return;
+      settled = true;
+      overlay.remove();
+      document.removeEventListener('keydown', onKey);
+      if (prevFocus && typeof prevFocus.focus === 'function') prevFocus.focus();
+      resolve(val);
+    };
+    const input = overlay.querySelector('[data-pd-input]');
+    const onKey = (e) => {
+      if (e.key === 'Escape') { e.preventDefault(); cleanup(null); }
+    };
+    overlay.querySelector('[data-pd-cancel]').addEventListener('click', () => cleanup(null));
+    overlay.querySelector('[data-pd-ok]').addEventListener('click', () => cleanup(input ? input.value : ''));
+    input.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); cleanup(input.value); }
+    });
+    overlay.addEventListener('click', (e) => { if (e.target === overlay) cleanup(null); });
+    document.addEventListener('keydown', onKey);
+    document.body.appendChild(overlay);
+    input.focus();
+    input.select();
+  });
+}
 
 function getPreviousDateStr(dateStr = state.selectedDate) {
   const parts = String(dateStr || getTodayStr()).split('-').map(Number);
@@ -25815,27 +25723,6 @@ function openSyncInfoModal() {
   `);
 }
 
-function openPwaModal() {
-  openModal(`
-    <div class="space-y-4">
-      <div class="flex items-center justify-between">
-        <h3 class="text-base font-semibold text-white">Auf Startbildschirm installieren</h3>
-        <button onclick="closeModal()" class="text-zinc-400 hover:text-white">✕</button>
-      </div>
-      ${deferredInstallPrompt ? `
-        <button onclick="triggerNativeInstall()" class="w-full py-2.5 rounded-2xl bg-cyan-500 text-zinc-950 font-semibold text-xs">
-          Jetzt direkt als App installieren
-        </button>
-      ` : ''}
-      <div class="space-y-2 text-xs text-zinc-300 bg-zinc-900/90 border border-border rounded-2xl p-3.5">
-        <p><strong>Android (Chrome):</strong> Oben rechts auf <strong>⋮</strong> tippen → <strong>„App installieren“</strong> oder <strong>„Zum Startbildschirm hinzufügen“</strong>.</p>
-        <p><strong>iPhone / iPad (Safari):</strong> Unten auf <strong>Teilen</strong> tippen → <strong>„Zum Home-Bildschirm“</strong>.</p>
-        <p><strong>Desktop (Edge / Chrome):</strong> Rechts in der Adressleiste auf das <strong>Installieren-Symbol</strong> klicken.</p>
-      </div>
-    </div>
-  `);
-}
-
 async function triggerNativeInstall() {
   if (!deferredInstallPrompt) return;
   deferredInstallPrompt.prompt();
@@ -25844,7 +25731,7 @@ async function triggerNativeInstall() {
   closeModal();
 }
 
-function openBackupModal() {
+function openBackupModal(focusSection) {
   const status = getBackupReminderStatus();
   const cfg = getSyncConfig() || { url: '', anonKey: '', syncKey: '' };
   const isDemoActive = typeof DemoStorage !== 'undefined' && DemoStorage.isActive();
@@ -25860,6 +25747,12 @@ function openBackupModal() {
       ? `⏳ ${Math.max(1, syncMeta.pendingCount)} lokale Änderung(en) noch nicht abgeglichen`
       : `✓ Alle Daten synchron${syncMeta.lastSyncedAt ? ` (Stand ${new Date(syncMeta.lastSyncedAt).toLocaleTimeString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'), { hour: '2-digit', minute: '2-digit' })})` : ''}`;
 
+  if (focusSection === 'ai') {
+    setTimeout(() => {
+      const el = document.getElementById('backupAiSettingsAnchor');
+      if (el && typeof el.scrollIntoView === 'function') el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 60);
+  }
   openModal(`
     <div class="space-y-3">
       <div class="flex items-center justify-between">
@@ -25868,7 +25761,7 @@ function openBackupModal() {
       </div>
 
       ${typeof emberAuthRenderSettingsCard === 'function' ? emberAuthRenderSettingsCard() : ''}
-      ${typeof aiRenderSettingsCard === 'function' ? aiRenderSettingsCard() : ''}
+      <div id="backupAiSettingsAnchor">${typeof aiRenderSettingsCard === 'function' ? aiRenderSettingsCard() : ''}</div>
 
       <div class="rounded-2xl bg-zinc-900/70 border border-zinc-800 px-3 py-2.5 space-y-2">
         <div class="text-[10px] text-zinc-400 flex items-center justify-between gap-2 tabular-nums">
@@ -26033,7 +25926,7 @@ async function saveSyncSettings() {
   }
   if (isDemoActive && syncKey !== 'demo-sandbox') {
     setSyncStatusText('Sandbox-Modus aktiv – bitte zuerst Demo beenden', true, 'error');
-    alert('Du befindest dich aktuell im isolierten Demo-/Sandbox-Modus (demo@ember-sandbox.local). Beende zuerst den Demo-Modus über „Demo beenden“, um deinen persönlichen Sync-Key zu nutzen.');
+    showAlertDialog('Du befindest dich aktuell im isolierten Demo-/Sandbox-Modus (demo@ember-sandbox.local). Beende zuerst den Demo-Modus über „Demo beenden“, um deinen persönlichen Sync-Key zu nutzen.');
     return;
   }
   const keyChanged = prevCfg.syncKey !== syncKey;
@@ -26087,7 +25980,7 @@ function importJsonBackup(event) {
       closeModal();
       render();
     } catch (err) {
-      alert('Ungültige Backup-Datei.');
+      showAlertDialog('Ungültige Backup-Datei.');
     }
   };
   reader.readAsText(file);
@@ -26102,11 +25995,11 @@ function importWorkoutsFromBackup(event) {
     try {
       const backup = JSON.parse(e.target.result);
       if (!backup || typeof backup !== 'object' || !Array.isArray(backup.workouts)) {
-        alert('Keine Workouts in dieser Backup-Datei gefunden.');
+        showAlertDialog('Keine Workouts in dieser Backup-Datei gefunden.');
         return;
       }
       if (backup.workouts.length === 0) {
-        alert('Das Backup enthält 0 Workouts.');
+        showAlertDialog('Das Backup enthält 0 Workouts.');
         return;
       }
       const existing = Array.isArray(state.workouts) ? state.workouts : [];
@@ -26119,11 +26012,11 @@ function importWorkoutsFromBackup(event) {
       saveState();
       closeModal();
       render();
-      alert(added > 0
+      showAlertDialog(added > 0
         ? `✅ ${added} Workouts aus Backup wiederhergestellt (gesamt: ${merged.length} Workouts).`
         : `ℹ️ Alle ${backup.workouts.length} Workouts aus dem Backup sind bereits vorhanden (gesamt: ${merged.length}).`);
     } catch (err) {
-      alert('Ungültige Backup-Datei.');
+      showAlertDialog('Ungültige Backup-Datei.');
     } finally {
       input.value = '';
     }
@@ -27429,23 +27322,7 @@ function closeHeaderMenu() {
   if (btn) btn.setAttribute('aria-expanded', 'false');
 }
 
-function toggleHeaderMenu(event) {
-  if (event && event.stopPropagation) event.stopPropagation();
-  const menu = document.getElementById('headerMenu');
-  if (!menu) return;
-  const willOpen = menu.classList.contains('hidden');
-  menu.classList.toggle('hidden', !willOpen);
-  const btn = document.getElementById('headerProfileBtn');
-  if (btn) btn.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
-}
-
-document.addEventListener('click', (e) => {
-  const menu = document.getElementById('headerMenu');
-  if (menu && !menu.classList.contains('hidden') && !menu.contains(e.target)) closeHeaderMenu();
-});
-document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape') closeHeaderMenu();
-});
+// #headerMenu entfernt (Quick Win 1); closeHeaderMenu bleibt als No-op für bestehende Aufrufer
 
 // ---------- HEADER ANPASSEN (Zahnrad): Menüpunkte direkt als Icon im Header anheften ----------
 // Standardmäßig auf allen Geräten gleich (über state.headerPins im Sync); optional nur für dieses Gerät.
@@ -28616,8 +28493,9 @@ function openNavSettingsModal(tabOverride) {
         <div class="text-[11px] uppercase tracking-wider text-zinc-400 font-semibold">${t('navSettings.tilesSection')}</div>
         ${tileRows}
       </div>
-      <div class="flex justify-start">
+      <div class="pt-2 border-t border-border flex flex-wrap items-center justify-between gap-2">
         <button type="button" onclick="resetNavConfig()" class="text-[11px] text-zinc-400 hover:text-white transition">${t('navSettings.resetLayout')}</button>
+        <button type="button" onclick="openBackupModal('ai')" class="px-3 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-[11px] font-semibold text-cyan-300 transition">KI-Anbieter &amp; API-Key</button>
       </div>`;
   }
 
@@ -29657,23 +29535,6 @@ function saveCentralGeminiKey() {
   }
   setCentralGeminiApiKey(val);
   if (typeof showToast === 'function') showToast('✓ Gemini API-Key gespeichert — gilt für alle KI-Funktionen');
-}
-
-function toggleSyncGeminiKey(enabled) {
-  if (!state || typeof state !== 'object') return;
-  if (!state.settings || typeof state.settings !== 'object') state.settings = {};
-  state.settings.syncGeminiKey = Boolean(enabled);
-  if (enabled) {
-    let localKey = '';
-    try { localKey = (localStorage.getItem(GEMINI_KEY_STORAGE) || '').trim(); } catch (e) {}
-    if (localKey) state.settings.geminiApiKey = localKey;
-  } else {
-    state.settings.geminiApiKey = '';
-  }
-  if (typeof saveState === 'function') saveState();
-  if (typeof showToast === 'function') {
-    showToast(enabled ? '☁️ Gemini-Key wird mit dem Sync-Key abgeglichen' : '🔒 Gemini-Key bleibt nur lokal auf diesem Gerät');
-  }
 }
 
 function saveGeminiKeyFromHelpModal(event) {
@@ -30823,6 +30684,7 @@ function openCaptureHub() {
       </div>
       <div class="space-y-2">
         ${captureHubOptionBtn('flame', 'Mahlzeit loggen', 'Zuletzt geloggte Rezepte, Portion & Lagerabgang', "captureHubGo('mealLog')")}
+        ${captureHubOptionBtn('list', 'Heutige Einträge', 'Tageseintrag ansehen, bearbeiten oder löschen', "closeModal(); openDashboardSection('bilanz')")}
         ${(aiOn || receiptsOn) ? captureHubOptionBtn('camera', 'Direktverzehr', `Bon, KI-Foto, Sprache oder Texteingabe${modeLabel ? ` · ${modeLabel}` : ''}`, 'openCaptureDirectHub()') : ''}
         ${receiptsOn ? captureHubOptionBtn('receipt', 'Bon nacherfassen', 'Bild oder Dokumente wie PDF', "captureHubGo('linkReceipt')", open) : ''}
         ${aiOn ? captureHubOptionBtn('sparkles', 'Ember Coach', 'Fragen stellen, per Chat erfassen und buchen', "captureHubGo('coach')") : ''}

@@ -46,29 +46,6 @@ function recipeEditorFavRowHtml(rec) {
 }
 
 // Horizontale Favoriten-Leiste: Tap auf den Namen = 1 Portion loggen (mit Undo), „×“ = Portionswahl
-function renderFavoriteRecipesBar() {
-  const favs = (state.recipes || []).filter(r => r && r.isFavorite);
-  if (!favs.length) return '';
-  favs.sort((a, b) => (getRecipeEatenCount(b) - getRecipeEatenCount(a)) || String(a.name).localeCompare(String(b.name), 'de'));
-  return `
-    <div id="sec-food-favorites" class="space-y-1.5">
-      <div class="flex items-center gap-1.5 text-[11px] font-semibold text-zinc-400"><span class="text-cyan-300">${recipeStarSvg(true, 'w-3.5 h-3.5')}</span>${typeof t === 'function' ? t('rx.favSection') : 'Favoriten · 1 Tipp loggt eine Portion'}</div>
-      <div class="flex gap-2 overflow-x-auto no-scrollbar -mx-1 px-1 pb-1">
-        ${favs.map(r => {
-          const tot = calcRecipeTotals(r);
-          return `
-          <div class="shrink-0 inline-flex items-stretch rounded-2xl bg-card border border-cyan-500/25 overflow-hidden max-w-[16rem]">
-            <button type="button" onclick="logRecipeToDay('${r.id}', 1, { undo: true })" class="min-w-0 pl-3 pr-2 py-2 text-left hover:bg-cardHover transition" title="1 Portion loggen">
-              <span class="block text-xs font-semibold text-white truncate">${escapeHtmlAttr(r.name)}</span>
-              <span class="block text-[10px] text-zinc-500">${Math.round(tot.kcal)} kcal · P ${Math.round(tot.p)} g</span>
-            </button>
-            <button type="button" onclick="openFavQuickSelect('${r.id}')" class="px-2.5 border-l border-border text-[11px] font-semibold text-zinc-400 hover:text-white hover:bg-cardHover transition inline-flex items-center" aria-label="${typeof t === 'function' ? t('rx.sizeAria') : 'Portionsgröße wählen'}" title="${typeof t === 'function' ? t('rx.sizeAria') : 'Portionsgröße wählen'}"><svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
-          </div>`;
-        }).join('')}
-      </div>
-    </div>`;
-}
-
 // Portionswahl als Karte am oberen Bildschirmrand (nicht als Bottom-Sheet)
 function closeFavQuickSelect() {
   const el = document.getElementById('fav-quick-select');

@@ -1008,41 +1008,13 @@
         <div class="relative">
           <button id="headerProfileBtn" onclick="openNavSettingsModal('layout')" title="Module &amp; Ansicht" aria-label="Module und Ansicht öffnen" data-i18n-title="header.modulesTitle" data-i18n-aria-label="header.modulesAria" class="w-8 h-8 shrink-0 overflow-hidden flex items-center justify-center rounded-full bg-card hover:bg-cardHover border border-border text-zinc-300 hover:text-white transition">
             <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>
+              <path d="M4 6h16M4 12h16M4 18h16"/>
+              <circle cx="9" cy="6" r="2" fill="currentColor"/>
+              <circle cx="15" cy="12" r="2" fill="currentColor"/>
+              <circle cx="10" cy="18" r="2" fill="currentColor"/>
             </svg>
           </button>
           <span id="headerMenuDot" class="hidden absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-cyan-400 ring-2 ring-zinc-950 pointer-events-none"></span>
-          <div id="headerMenu" role="menu" class="hidden absolute right-0 top-full mt-2 w-64 z-50 rounded-2xl bg-card border border-border shadow-2xl p-1.5 space-y-0.5">
-            <button type="button" role="menuitem" onclick="closeHeaderMenu(); openProfileModal()" class="w-full text-left px-3 py-2.5 rounded-xl hover:bg-cardHover text-sm text-zinc-200 flex items-center justify-between gap-2 transition">
-              <span data-i18n="header.menu.profile">Mein Profil</span>
-            </button>
-            <button id="headerBackupBtn" data-hmenu="backup" type="button" role="menuitem" onclick="closeHeaderMenu(); openBackupModal()" title="Daten sichern / wiederherstellen" data-i18n-title="header.menu.backupTitle" class="w-full text-left px-3 py-2.5 rounded-xl hover:bg-cardHover text-sm text-zinc-200 flex items-center justify-between gap-2 transition relative">
-              <span data-i18n="header.menu.backup">Backup &amp; Sync</span>
-            </button>
-            <button type="button" data-hmenu="info" role="menuitem" onclick="closeHeaderMenu(); openSyncInfoModal()" class="w-full text-left px-3 py-2.5 rounded-xl hover:bg-cardHover text-sm text-zinc-200 flex items-center justify-between gap-2 transition">
-              <span data-i18n="header.menu.syncInfo">Wie sichere ich meine Daten?</span>
-            </button>
-            <button type="button" role="menuitem" onclick="closeHeaderMenu(); openNavSettingsModal()" class="w-full text-left px-3 py-2.5 rounded-xl hover:bg-cardHover text-sm text-zinc-200 flex items-center justify-between gap-2 transition">
-              <span data-i18n="header.menu.modules">Module &amp; Ansicht</span>
-            </button>
-            <button type="button" role="menuitem" onclick="closeHeaderMenu(); openHeaderCustomizeModal()" class="w-full text-left px-3 py-2.5 rounded-xl hover:bg-cardHover text-sm text-zinc-200 flex items-center justify-between gap-2 transition">
-              <span data-i18n="header.menu.headerPins">Header-Schnellzugriffe</span>
-            </button>
-            <div class="h-px bg-border my-1"></div>
-            <button type="button" data-hmenu="theme" role="menuitem" onclick="closeHeaderMenu(); toggleAppTheme()" class="w-full text-left px-3 py-2.5 rounded-xl hover:bg-cardHover text-sm text-zinc-200 flex items-center justify-between gap-2 transition">
-              <span data-i18n="header.menu.theme">Hell / Dunkel</span>
-              <span id="themeToggleBtn" class="text-zinc-400" title="Bright Mode / Dark Mode wechseln" data-i18n-title="header.menu.themeTitle"></span>
-            </button>
-            <button id="langToggleBtn" data-hmenu="lang" type="button" role="menuitem" onclick="closeHeaderMenu(); toggleAppLanguage()" title="Sprache wechseln / Switch language" data-i18n-title="header.menu.languageTitle" class="w-full text-left px-3 py-2.5 rounded-xl hover:bg-cardHover text-sm text-zinc-200 flex items-center justify-between gap-2 transition">
-              <span data-i18n="header.menu.language">Sprache / Language</span>
-              <span class="text-xs flex items-center gap-1"><span id="langBadgeDe" class="text-cyan-400 font-bold">DE</span><span class="text-zinc-600">/</span><span id="langBadgeEn" class="text-zinc-500">EN</span></span>
-            </button>
-            <div class="h-px bg-border my-1"></div>
-            <button type="button" onclick="closeHeaderMenu(); onHeaderVersionClick(true)" class="w-full px-3 py-1.5 flex items-center justify-between text-[11px] text-zinc-500 hover:text-zinc-300 transition">
-              <span data-i18n="header.menu.version">Version</span>
-              <span id="appVersionBadge" class="font-mono"></span>
-            </button>
-          </div>
         </div>
       </div>
     </div>
@@ -1109,13 +1081,13 @@
   <script src="ui-select.js?v=20261228-621"></script>
   <script src="unit-weights.js?v=20261226-586"></script>
   <script src="i18n.js?v=20261228-621"></script>
-  <script src="app.js?v=20261228-624"></script>
+  <script src="app.js?v=20261229-625"></script>
   <script src="dashboard-charts.js?v=20261228-613"></script>
   <script src="dms.js?v=20261228-621"></script>
   <script src="media-capture.js?v=20261226-572"></script>
-  <script src="sport.js?v=20261226-605"></script>
+  <script src="sport.js?v=20261229-625"></script>
   <script src="inventory.js?v=20261228-623"></script>
-  <script src="lager.js?v=20261228-623"></script>
+  <script src="lager.js?v=20261229-625"></script>
   <script src="nonfood.js?v=20261222-558"></script>
   <script src="pharmacy.js?v=20261223-564"></script>
   <script src="habit-inventory.js?v=20261222-558"></script>
@@ -1130,7 +1102,7 @@
   <script src="materials-to-recipe.js?v=20261220-536"></script>
   <script src="assets.js?v=20261226-609"></script>
   <script src="finance-export.js?v=20261226-609"></script>
-  <script src="recipe-extras.js?v=20261228-619"></script>
+  <script src="recipe-extras.js?v=20261229-625"></script>
   <script src="recipe-costing.js?v=20261228-619"></script>
   <script src="recipe-overhead-report.js?v=20261220-536"></script>
   <script src="recipe-import.js?v=20261222-556"></script>

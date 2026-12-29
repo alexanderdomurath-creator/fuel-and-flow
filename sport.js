@@ -534,7 +534,7 @@ function consolidateAllWorkouts(silent = false) {
     render();
   }
   if (!silent) {
-    alert(changed > 0
+    showAlertDialog(changed > 0
       ? `✅ ${changed} Übungseinträge erfolgreich vereinheitlicht & konsolidiert.`
       : 'Alle Übungsnamen sind bereits einheitlich.');
   }
@@ -2618,7 +2618,7 @@ async function handleRepCountCsvImport(event) {
     const { workouts: incoming, totalSets } = parseTrainLogRows(rows, activityId, isExcel ? 'consolidated_xlsx' : 'consolidated_csv');
 
     if (!incoming.length) {
-      alert(typeof t === 'function' ? t('sp.tlNoValidSets') : 'Keine gültigen Trainingssätze in der Datei gefunden.');
+      showAlertDialog(typeof t === 'function' ? t('sp.tlNoValidSets') : 'Keine gültigen Trainingssätze in der Datei gefunden.');
       return;
     }
 
@@ -2644,10 +2644,10 @@ async function handleRepCountCsvImport(event) {
     saveState();
     closeModal();
     render();
-    alert(typeof t === 'function' ? t('sp.tlImportOk', { added, updated, sets: totalSets }) : `✅ Import erfolgreich: ${added} Einheiten neu, ${updated} aktualisiert (${totalSets} Sätze).`);
+    showAlertDialog(typeof t === 'function' ? t('sp.tlImportOk', { added, updated, sets: totalSets }) : `✅ Import erfolgreich: ${added} Einheiten neu, ${updated} aktualisiert (${totalSets} Sätze).`);
   } catch (err) {
     console.error('Train-Log Import Fehler:', err);
-    alert(typeof t === 'function' ? t('sp.tlImportErr', { msg: err.message || err }) : ('Fehler beim Import: ' + (err.message || err)));
+    showAlertDialog(typeof t === 'function' ? t('sp.tlImportErr', { msg: err.message || err }) : ('Fehler beim Import: ' + (err.message || err)));
   } finally {
     if (event?.target) event.target.value = '';
   }
@@ -3143,9 +3143,9 @@ function stepSportPlacesDate(dir) {
   render();
 }
 
-function renameTimelinePlace(placeKey, currentName) {
+async function renameTimelinePlace(placeKey, currentName) {
   if (!placeKey || typeof state === 'undefined') return;
-  const next = window.prompt('Ortsname festlegen (wird für alle Besuche dieses Orts gespeichert & gesynct):', currentName || '');
+  const next = await showPromptDialog({ title: 'Ortsname festlegen', message: 'Wird für alle Besuche dieses Orts gespeichert & gesynct.', defaultValue: currentName || '', confirmLabel: 'Speichern' });
   if (next === null) return;
   const trimmed = next.trim();
   if (!state.placeLabels || typeof state.placeLabels !== 'object' || Array.isArray(state.placeLabels)) {
@@ -4055,329 +4055,6 @@ function getMobilityIsoWeekKey(dateStr) {
   const yearStart = new Date(Date.UTC(d.getUTCFullYear(), 0, 1));
   const kw = Math.ceil((((d - yearStart) / 86400000) + 1) / 7);
   return `${d.getUTCFullYear()}-KW${String(kw).padStart(2, '0')}`;
-}
-
-function renderSportMobilityAnalysisCard() {
-  const rawMap = (typeof state !== 'undefined' && state && state.healthMetrics && typeof state.healthMetrics === 'object')
-    ? state.healthMetrics
-    : {};
-
-  const allEntries = Object.keys(rawMap)
-    .filter(k => /^\d{4}-\d{2}-\d{2}$/.test(k))
-    .sort()
-    .map(date => {
-      const r = rawMap[date] || {};
-      const walk = Math.max(0, Number(r.walking_km) || 0);
-      const cycle = Math.max(0, Number(r.cycling_km) || 0);
-      const run = Math.max(0, Number(r.running_km) || 0);
-      const steps = Math.max(0, Math.round(Number(r.steps) || 0));
-      return { date, walk, cycle, run, steps, total: walk + cycle + run };
-    })
-    .filter(e => e.total > 0 || e.steps > 0);
-
-  const visitMap = (typeof state !== 'undefined' && state && state.timelineVisits && typeof state.timelineVisits === 'object')
-    ? state.timelineVisits
-    : {};
-  const visitDates = Object.keys(visitMap)
-    .filter(k => /^\d{4}-\d{2}-\d{2}$/.test(k) && Array.isArray(visitMap[k]) && visitMap[k].length > 0)
-    .sort();
-
-  if (allEntries.length === 0 && visitDates.length === 0) {
-    return `
-      <section id="sec-sport-mobility" class="bg-card border border-border rounded-3xl p-4 space-y-2.5">
-        <div class="flex items-center justify-between gap-2">
-          <h2 class="text-sm font-semibold text-white inline-flex items-center gap-1.5">${uiIcon('footprints', 'w-4 h-4 text-cyan-400')}<span>Mobilität &amp; Zeitachse</span></h2>
-          <button type="button" onclick="openBackupModal()"
-            class="px-2.5 py-1 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/35 text-cyan-300 text-[11px] font-semibold transition">
-            Timeline importieren
-          </button>
-        </div>
-        <p class="text-xs text-zinc-500">Noch keine Mobilitätsdaten vorhanden. Importiere deine Google <code class="text-zinc-300">Timeline.json</code> unter <b>Backup &amp; Sync</b> oder aktiviere den Health-Connect-Sync.</p>
-      </section>
-    `;
-  }
-
-  const activeTab = sportMobilityTab === 'places' ? 'places' : 'dashboard';
-
-  if (activeTab === 'places') {
-    const totalVisits = visitDates.reduce((acc, d) => acc + (visitMap[d]?.length || 0), 0);
-    return `
-      <section id="sec-sport-mobility" class="bg-card border border-border rounded-3xl p-4 space-y-3">
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <div class="flex items-center gap-2 min-w-0">
-            <button type="button" onclick="closeSportPlacesToDashboard(false)"
-              class="shrink-0 px-2.5 py-1 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-[11px] font-semibold text-zinc-200 transition">← ${typeof getPreviousNavLabel === 'function' ? getPreviousNavLabel('Zurück') : 'Zurück'}</button>
-            <div class="min-w-0">
-              <h2 class="text-sm font-semibold text-white inline-flex items-center gap-1.5">${uiIcon('pin', 'w-4 h-4 text-cyan-400')}<span>Zeitachse &amp; Orte</span></h2>
-              <p class="text-[11px] text-zinc-400">${visitDates.length > 0 ? `${totalVisits.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'))} Besuche an ${visitDates.length.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'))} Tagen (${visitDates[0].slice(0, 4)}–${visitDates[visitDates.length - 1].slice(0, 4)})` : 'Noch keine Orte importiert'}</p>
-            </div>
-          </div>
-          <div class="flex gap-1 bg-zinc-900 border border-border rounded-xl p-0.5">
-            <button type="button" onclick="setSportMobilityTab('dashboard')"
-              class="px-2.5 py-1 rounded-lg text-[11px] font-semibold transition inline-flex items-center gap-1 text-zinc-400 hover:text-zinc-200 border border-transparent">${uiIcon('chart', 'w-3 h-3')}<span>Dashboard</span></button>
-            <button type="button" onclick="setSportMobilityTab('places')"
-              class="px-2.5 py-1 rounded-lg text-[11px] font-semibold transition inline-flex items-center gap-1 bg-cyan-500/20 text-cyan-300 border border-cyan-500/40">${uiIcon('pin', 'w-3 h-3')}<span>Orte</span></button>
-          </div>
-        </div>
-        ${renderSportPlacesPanel(visitDates)}
-      </section>
-    `;
-  }
-
-  const todayStr = typeof getTodayStr === 'function' ? getTodayStr() : new Date().toISOString().slice(0, 10);
-  const curYear = todayStr.slice(0, 4);
-  const min30 = typeof getPastDateStr === 'function' ? getPastDateStr(29) : '';
-  const min90 = typeof getPastDateStr === 'function' ? getPastDateStr(89) : '';
-
-  const filtered = allEntries.filter(e => {
-    if (sportMobilityRange === '30d') return e.date >= min30 && e.date <= todayStr;
-    if (sportMobilityRange === '90d') return e.date >= min90 && e.date <= todayStr;
-    if (sportMobilityRange === 'year') return e.date.startsWith(curYear);
-    return true;
-  });
-
-  const valForMode = (e) => {
-    if (sportMobilityMode === 'walk') return e.walk;
-    if (sportMobilityMode === 'cycle') return e.cycle;
-    if (sportMobilityMode === 'run') return e.run;
-    return e.total;
-  };
-
-  let sumWalk = 0, sumCycle = 0, sumRun = 0, sumSteps = 0, stepDays = 0;
-  let bestDay = null;
-  let bestDayVal = 0;
-
-  filtered.forEach(e => {
-    sumWalk += e.walk;
-    sumCycle += e.cycle;
-    sumRun += e.run;
-    if (e.steps > 0) { sumSteps += e.steps; stepDays += 1; }
-    const mv = valForMode(e);
-    if (mv > bestDayVal) {
-      bestDayVal = mv;
-      bestDay = e;
-    }
-  });
-
-  const sumTotal = sumWalk + sumCycle + sumRun;
-  const activeKm = sportMobilityMode === 'walk' ? sumWalk
-    : sportMobilityMode === 'cycle' ? sumCycle
-    : sportMobilityMode === 'run' ? sumRun
-    : sumTotal;
-  const kmDays = filtered.filter(e => valForMode(e) > 0).length;
-  const avgPerKmDay = kmDays > 0 ? activeKm / kmDays : 0;
-
-  const yearsSet = new Set(filtered.map(e => e.date.slice(0, 4)));
-  let buckets = [];
-  let bucketTitle = '';
-
-  if (sportMobilityRange === '30d') {
-    bucketTitle = 'Tagesverlauf (letzte 30 Tage)';
-    const byDate = Object.fromEntries(filtered.map(e => [e.date, e]));
-    for (let i = 29; i >= 0; i--) {
-      const d = typeof getPastDateStr === 'function' ? getPastDateStr(i) : '';
-      const e = byDate[d] || { walk: 0, cycle: 0, run: 0, total: 0 };
-      buckets.push({
-        label: d ? d.slice(8, 10) : '',
-        fullLabel: d,
-        walk: e.walk,
-        cycle: e.cycle,
-        run: e.run
-      });
-    }
-  } else if (sportMobilityRange === '90d') {
-    bucketTitle = 'Wochenverlauf (90 Tage)';
-    const map = {};
-    filtered.forEach(e => {
-      const k = getMobilityIsoWeekKey(e.date);
-      if (!map[k]) map[k] = { label: k.replace(/^\d{4}-/, ''), fullLabel: k, walk: 0, cycle: 0, run: 0 };
-      map[k].walk += e.walk;
-      map[k].cycle += e.cycle;
-      map[k].run += e.run;
-    });
-    buckets = Object.keys(map).sort().map(k => map[k]);
-  } else if (sportMobilityRange === 'year' || yearsSet.size <= 1) {
-    const targetYear = sportMobilityRange === 'year' ? curYear : (Array.from(yearsSet)[0] || curYear);
-    bucketTitle = `Monatsverlauf (${targetYear})`;
-    const months = ['Jan', 'Feb', 'Mär', 'Apr', 'Mai', 'Jun', 'Jul', 'Aug', 'Sep', 'Okt', 'Nov', 'Dez'];
-    buckets = months.map((m) => ({
-      label: m,
-      fullLabel: `${m} ${targetYear}`,
-      walk: 0,
-      cycle: 0,
-      run: 0
-    }));
-    filtered.forEach(e => {
-      const mIdx = Number(e.date.slice(5, 7)) - 1;
-      if (buckets[mIdx]) {
-        buckets[mIdx].walk += e.walk;
-        buckets[mIdx].cycle += e.cycle;
-        buckets[mIdx].run += e.run;
-      }
-    });
-  } else {
-    bucketTitle = `Jahresvergleich (${Math.min(...Array.from(yearsSet).map(Number))}–${Math.max(...Array.from(yearsSet).map(Number))})`;
-    const map = {};
-    filtered.forEach(e => {
-      const y = e.date.slice(0, 4);
-      if (!map[y]) map[y] = { label: y, fullLabel: y, walk: 0, cycle: 0, run: 0 };
-      map[y].walk += e.walk;
-      map[y].cycle += e.cycle;
-      map[y].run += e.run;
-    });
-    buckets = Object.keys(map).sort().map(k => map[k]);
-  }
-
-  const bucketVal = (b) => {
-    if (sportMobilityMode === 'walk') return b.walk;
-    if (sportMobilityMode === 'cycle') return b.cycle;
-    if (sportMobilityMode === 'run') return b.run;
-    return b.walk + b.cycle + b.run;
-  };
-  const maxBucket = Math.max(1, ...buckets.map(bucketVal));
-  const fmtKmShort = (n) => n >= 1000 ? `${(n / 1000).toFixed(1).replace('.', ',')}k` : (n >= 100 ? Math.round(n) : n.toFixed(1).replace('.', ','));
-
-  const rangeBtns = [
-    ['30d', '30T'],
-    ['90d', '90T'],
-    ['year', curYear],
-    ['all', 'Gesamt']
-  ];
-  const modeBtns = [
-    ['all', 'Alle', null],
-    ['walk', 'Gehen', 'footprints'],
-    ['cycle', 'Rad', 'bike'],
-    ['run', 'Laufen', 'activity']
-  ];
-
-  const pctWalk = sumTotal > 0 ? Math.round((sumWalk / sumTotal) * 100) : 0;
-  const pctCycle = sumTotal > 0 ? Math.round((sumCycle / sumTotal) * 100) : 0;
-  const pctRun = sumTotal > 0 ? Math.round((sumRun / sumTotal) * 100) : 0;
-
-  const subtitleText = allEntries.length > 0
-    ? `${allEntries.length.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'))} Tage erfasst (${allEntries[0].date.slice(0, 4)}–${allEntries[allEntries.length - 1].date.slice(0, 4)})`
-    : `${visitDates.length.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'))} Orts-Tage (${visitDates[0].slice(0, 4)}–${visitDates[visitDates.length - 1].slice(0, 4)})`;
-
-  return `
-    <section id="sec-sport-mobility" class="bg-card border border-border rounded-3xl p-4 space-y-3">
-      <div class="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h2 class="text-sm font-semibold text-white inline-flex items-center gap-1.5">${uiIcon('footprints', 'w-4 h-4 text-cyan-400')}<span>Mobilität &amp; Zeitachse</span></h2>
-          <p class="text-[11px] text-zinc-400">${subtitleText}</p>
-        </div>
-        <div class="flex items-center gap-1.5 flex-wrap">
-          <div class="flex gap-1 bg-zinc-900 border border-border rounded-xl p-0.5">
-            <button type="button" onclick="setSportMobilityTab('dashboard')"
-              class="px-2.5 py-1 rounded-lg text-[11px] font-semibold transition inline-flex items-center gap-1 bg-cyan-500/20 text-cyan-300 border border-cyan-500/40">${uiIcon('chart', 'w-3 h-3')}<span>Dashboard</span></button>
-            <button type="button" onclick="setSportMobilityTab('places')"
-              class="px-2.5 py-1 rounded-lg text-[11px] font-semibold transition inline-flex items-center gap-1 text-zinc-400 hover:text-zinc-200 border border-transparent">${uiIcon('pin', 'w-3 h-3')}<span>Orte${visitDates.length ? ` (${visitDates.length})` : ''}</span></button>
-          </div>
-          <div class="flex gap-1 bg-zinc-900 border border-border rounded-xl p-0.5">
-            ${rangeBtns.map(([k, lbl]) => `
-              <button type="button" onclick="setSportMobilityRange('${k}')"
-                class="px-2 py-1 rounded-lg text-[11px] font-semibold transition ${sportMobilityRange === k ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/40' : 'text-zinc-400 hover:text-zinc-200 border border-transparent'}">${lbl}</button>
-            `).join('')}
-          </div>
-        </div>
-      </div>
-
-      ${allEntries.length > 0 ? `
-        <div class="flex gap-1.5 overflow-x-auto pb-0.5">
-          ${modeBtns.map(([k, lbl, ic]) => `
-            <button type="button" onclick="setSportMobilityMode('${k}')"
-              class="shrink-0 px-2.5 py-1 rounded-full border text-[11px] font-medium inline-flex items-center gap-1 transition ${sportMobilityMode === k ? 'bg-cyan-500/20 border-cyan-500/50 text-cyan-300' : 'bg-zinc-900 border-border text-zinc-400 hover:text-zinc-200'}">${ic ? uiIcon(ic, 'w-3 h-3') : ''}<span>${lbl}</span></button>
-          `).join('')}
-        </div>
-      ` : ''}
-
-      ${allEntries.length > 0 ? `
-        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
-        <div class="bg-zinc-900/70 border border-border rounded-2xl p-2.5">
-          <div class="text-[10px] text-zinc-400 uppercase tracking-wider">Gesamt</div>
-          <div class="text-base font-bold text-white mt-0.5">${Math.round(activeKm).toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'))} <span class="text-[11px] font-normal text-zinc-400">km</span></div>
-          <div class="text-[10px] text-zinc-500">${kmDays} aktive Tage · Ø ${avgPerKmDay.toFixed(1).replace('.', ',')} km</div>
-        </div>
-        <div class="bg-zinc-900/70 border border-border rounded-2xl p-2.5">
-          <div class="text-[10px] text-zinc-400 inline-flex items-center gap-1">${uiIcon('footprints', 'w-3 h-3 text-sky-300')}<span>Gehen</span></div>
-          <div class="text-base font-bold text-sky-300 mt-0.5">${Math.round(sumWalk).toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'))} <span class="text-[11px] font-normal text-zinc-400">km</span></div>
-          <div class="text-[10px] text-zinc-500">${pctWalk}% Anteil</div>
-        </div>
-        <div class="bg-zinc-900/70 border border-border rounded-2xl p-2.5">
-          <div class="text-[10px] text-zinc-400 inline-flex items-center gap-1">${uiIcon('bike', 'w-3 h-3 text-sky-300')}<span>Rad</span></div>
-          <div class="text-base font-bold text-sky-300 mt-0.5">${Math.round(sumCycle).toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'))} <span class="text-[11px] font-normal text-zinc-400">km</span></div>
-          <div class="text-[10px] text-zinc-500">${pctCycle}% Anteil</div>
-        </div>
-        <div class="bg-zinc-900/70 border border-border rounded-2xl p-2.5">
-          ${sumRun > 0 || sportMobilityMode === 'run' ? `
-            <div class="text-[10px] text-zinc-400 inline-flex items-center gap-1">${uiIcon('activity', 'w-3 h-3 text-cyan-300')}<span>Laufen</span></div>
-            <div class="text-base font-bold text-cyan-300 mt-0.5">${Math.round(sumRun).toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'))} <span class="text-[11px] font-normal text-zinc-400">km</span></div>
-            <div class="text-[10px] text-zinc-500">${pctRun}% Anteil</div>
-          ` : `
-            <div class="text-[10px] text-zinc-400 inline-flex items-center gap-1">${uiIcon('footprints', 'w-3 h-3 text-zinc-300')}<span>Schritte</span></div>
-            <div class="text-base font-bold text-white mt-0.5">${stepDays > 0 ? Math.round(sumSteps / stepDays).toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE')) : '—'}</div>
-            <div class="text-[10px] text-zinc-500">${stepDays > 0 ? `Ø/Tag (${stepDays} Tage)` : 'Nur Timeline-km'}</div>
-          `}
-        </div>
-      </div>
-
-      ${buckets.length > 0 ? `
-        <div class="bg-zinc-950/60 border border-border rounded-2xl p-3 space-y-2">
-          <div class="flex items-center justify-between text-[11px]">
-            <span class="text-zinc-300 font-medium">${bucketTitle}</span>
-            ${sportMobilityMode === 'all' ? `
-              <span class="flex items-center gap-2 text-[10px] text-zinc-400">
-                <span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-sm bg-sky-400"></span>Gehen</span>
-                <span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-sm bg-sky-400"></span>Rad</span>
-                ${sumRun > 0 ? `<span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-sm bg-cyan-400"></span>Laufen</span>` : ''}
-              </span>
-            ` : ''}
-          </div>
-          <div class="flex items-end gap-1 h-28 pt-3">
-            ${buckets.map(b => {
-              const total = bucketVal(b);
-              const pctH = total > 0 ? Math.max(4, Math.round((total / maxBucket) * 100)) : 0;
-              const wPct = total > 0 ? Math.round((b.walk / total) * 100) : 0;
-              const cPct = total > 0 ? Math.round((b.cycle / total) * 100) : 0;
-              const rPct = Math.max(0, 100 - wPct - cPct);
-              const tip = `${b.fullLabel}: ${total.toFixed(1)} km (Gehen ${b.walk.toFixed(1)}, Rad ${b.cycle.toFixed(1)}${b.run > 0 ? `, Laufen ${b.run.toFixed(1)}` : ''})`;
-              return `
-                <div class="flex-1 min-w-0 h-full flex flex-col items-center justify-end group" title="${sportEsc(tip)}">
-                  ${buckets.length <= 14 && total > 0 ? `<span class="text-[9px] text-zinc-400 mb-0.5 tabular-nums">${fmtKmShort(total)}</span>` : ''}
-                  <div class="w-full max-w-[26px] rounded-t-md overflow-hidden bg-zinc-900/40 flex flex-col-reverse" style="height:${pctH}%">
-                    ${sportMobilityMode === 'all' ? `
-                      ${b.walk > 0 ? `<div class="w-full bg-sky-400" style="height:${wPct}%"></div>` : ''}
-                      ${b.cycle > 0 ? `<div class="w-full bg-sky-400" style="height:${cPct}%"></div>` : ''}
-                      ${b.run > 0 ? `<div class="w-full bg-cyan-400" style="height:${rPct}%"></div>` : ''}
-                    ` : `
-                      <div class="w-full h-full ${sportMobilityMode === 'walk' ? 'bg-sky-400' : sportMobilityMode === 'cycle' ? 'bg-sky-400' : 'bg-cyan-400'}"></div>
-                    `}
-                  </div>
-                </div>
-              `;
-            }).join('')}
-          </div>
-          <div class="flex gap-1">
-            ${buckets.map((b, idx) => {
-              const showLabel = buckets.length <= 14 || idx === 0 || idx === buckets.length - 1 || idx % 5 === 0;
-              return `<div class="flex-1 min-w-0 text-center text-[9px] text-zinc-500 truncate">${showLabel ? sportEsc(b.label) : ''}</div>`;
-            }).join('')}
-          </div>
-        </div>
-      ` : ''}
-
-      ${bestDay ? `
-        <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] text-zinc-400 bg-zinc-900/50 border border-border rounded-2xl px-3 py-2">
-          <span class="inline-flex items-center gap-1.5">${uiIcon('trophy', 'w-3.5 h-3.5 text-cyan-400')}<span>Rekord-Tag: <strong class="text-white">${typeof formatDisplayDate === 'function' ? formatDisplayDate(bestDay.date) : bestDay.date}</strong></span></span>
-          <span class="text-cyan-300 font-semibold">${bestDayVal.toFixed(1).replace('.', ',')} km</span>
-        </div>
-      ` : ''}
-      ` : ''}
-
-      <div class="${allEntries.length > 0 ? 'pt-2 border-t border-border/70' : ''}">
-        ${renderSportMobilityInsightsPanel(allEntries, visitMap, curYear)}
-      </div>
-    </section>
-  `;
 }
 
 function renderPerformanceKpis() {
@@ -6370,50 +6047,6 @@ function renderMuscleAnatomyCard(workouts) {
   `;
 }
 
-function renderMuscleGroupBreakdown(periodWorkouts) {
-  const counts = {};
-  let total = 0;
-  periodWorkouts.forEach(w => {
-    (w.exercises || []).forEach(ex => {
-      const g = normalizeMuscleGroup(ex.category);
-      const n = (ex.sets || []).length;
-      if (n > 0) {
-        counts[g] = (counts[g] || 0) + n;
-        total += n;
-      }
-    });
-  });
-  const entries = Object.entries(counts)
-    .filter(([k]) => k !== 'Other' || Object.keys(counts).length === 1)
-    .sort((a, b) => b[1] - a[1]);
-  if (!entries.length) return '';
-
-  const maxVal = Math.max(1, entries[0][1]);
-  return `
-    <div class="pt-2 border-t border-zinc-900 space-y-1.5">
-      <div class="flex items-center justify-between text-[11px] text-zinc-400">
-        <span>${typeof t === 'function' ? t('sp.setsByMuscle') : 'Sätze nach Muskelgruppe'}</span>
-        <span class="text-zinc-500">${typeof t === 'function' ? t('sp.nSets', { n: total }) : `${total} Sätze`}</span>
-      </div>
-      <div class="space-y-1">
-        ${entries.slice(0, 7).map(([id, cnt]) => {
-          const info = muscleGroupInfo(id);
-          const pct = Math.max(4, Math.round((cnt / maxVal) * 100));
-          return `
-            <div class="flex items-center gap-2 text-[11px]">
-              <span class="w-20 text-zinc-300 truncate">${info.label}</span>
-              <div class="flex-1 h-2 rounded-full bg-zinc-900 overflow-hidden">
-                <div class="h-full rounded-full" style="width:${pct}%; background:${info.color}"></div>
-              </div>
-              <span class="w-8 text-right text-zinc-400 tabular-nums">${cnt}</span>
-            </div>
-          `;
-        }).join('')}
-      </div>
-    </div>
-  `;
-}
-
 function renderWorkoutCard(w) {
   const _t = typeof t === 'function' ? t : (k, p) => k;
   const displayName = sportEsc(w.title || getActivityName(w.activityId));
@@ -8230,115 +7863,6 @@ function clearSportSetModalKg() {
   inp.focus();
 }
 
-function openSportSetInputModal(exIdx, setIdx, focusField = 'kg') {
-  if (!sportDraft || !sportDraft.exercises[exIdx] || !sportDraft.exercises[exIdx].sets[setIdx]) return;
-  const ex = sportDraft.exercises[exIdx];
-  const s = ex.sets[setIdx];
-  const timed = Boolean(ex.timed);
-  const def = getDefaultSetValuesForExercise(ex.name, setIdx, sportDraft.id);
-
-  // Letzten Wert der Übung als Default nehmen (und niemals eine störende "0" voranstellen)
-  const initKg = (s.kg !== '' && Number(s.kg) > 0) ? Number(s.kg) : (def.kg !== '' ? def.kg : '');
-  const rawSecond = timed ? s.sec : s.reps;
-  const defSecond = timed ? def.sec : def.reps;
-  const initSecond = (rawSecond !== '' && Number(rawSecond) > 0) ? Number(rawSecond) : (defSecond !== '' ? defSecond : '');
-  const prevLabel = (def.kg !== '' || defSecond !== '')
-    ? `${def.kg !== '' ? `${fmtNum(Number(def.kg), 1)} kg` : 'BW'} × ${defSecond !== '' ? `${defSecond}${timed ? ' s' : ' Wdh.'}` : '—'}`
-    : '';
-
-  sportSetInputCtx = { exIdx, setIdx, timed };
-
-  const _t = typeof t === 'function' ? t : (k, p) => k;
-  openModal(`
-    <form onsubmit="saveSportSetInputModal(event, true)" class="space-y-4">
-      <div class="flex items-start justify-between gap-2">
-        <div class="min-w-0">
-          <div class="text-[11px] uppercase tracking-wider text-zinc-400 font-semibold">${_t('sp.setEnterTitle', { n: setIdx + 1 })}</div>
-          <h3 class="text-base font-bold text-white truncate mt-0.5">${sportEsc(ex.name || _t('sp.cardExercises'))}</h3>
-          ${prevLabel ? `<div class="text-[11px] text-cyan-400 mt-0.5">${_t('sp.lastTime', { v: prevLabel })}</div>` : ''}
-        </div>
-        <button type="button" onclick="closeModal()" class="text-zinc-400 hover:text-white px-2 py-1 text-base">✕</button>
-      </div>
-
-      <!-- Großes Fokus-Feld: Gewicht (kg) -->
-      <div class="rounded-2xl bg-zinc-950/80 border ${focusField === 'kg' ? 'border-cyan-500/60' : 'border-border'} p-3.5 space-y-2.5">
-        <div class="flex items-center justify-between">
-          <label for="sport-set-modal-kg" class="text-xs font-semibold text-zinc-300">${_t('sp.weightKg')}</label>
-          <button type="button" onclick="clearSportSetModalKg()"
-            class="px-2 py-0.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-border text-[10px] font-medium text-zinc-400 hover:text-zinc-200 transition">
-            ${_t('sp.bodyweight0')}
-          </button>
-        </div>
-        <div class="flex items-center gap-2">
-          <button type="button" onclick="stepSportSetModalField('kg', -2.5)"
-            class="px-3 py-3 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-border text-sm font-bold text-zinc-200 shrink-0 transition">−2,5</button>
-          <div class="flex-1 flex items-center justify-center bg-zinc-900 border border-zinc-700 focus-within:border-cyan-500 rounded-2xl px-3 py-2">
-            <input id="sport-set-modal-kg" type="text" inputmode="decimal" value="${initKg}" placeholder="BW"
-              onfocus="this.select()" oninput="sanitizeSportNumInput(this, true)"
-              class="w-full bg-transparent text-3xl font-bold text-white text-center focus:outline-none tabular-nums" />
-            <span class="text-xs font-semibold text-zinc-400 shrink-0">kg</span>
-          </div>
-          <button type="button" onclick="stepSportSetModalField('kg', 2.5)"
-            class="px-3 py-3 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-border text-sm font-bold text-zinc-200 shrink-0 transition">+2,5</button>
-        </div>
-        <div class="grid grid-cols-4 gap-1.5">
-          ${[-5, -1, 1, 5].map(delta => `
-            <button type="button" onclick="stepSportSetModalField('kg', ${delta})"
-              class="py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-semibold text-zinc-300 transition">
-              ${delta > 0 ? `+${delta}` : `${delta}`} kg
-            </button>
-          `).join('')}
-        </div>
-      </div>
-
-      <!-- Großes Fokus-Feld: Wiederholungen / Zeit -->
-      <div class="rounded-2xl bg-zinc-950/80 border ${focusField !== 'kg' ? 'border-cyan-500/60' : 'border-border'} p-3.5 space-y-2.5">
-        <label for="sport-set-modal-repsec" class="block text-xs font-semibold text-zinc-300">${timed ? _t('sp.holdSec') : _t('sp.reps')}</label>
-        <div class="flex items-center gap-2">
-          <button type="button" onclick="stepSportSetModalField('repsec', ${timed ? -5 : -1})"
-            class="px-3.5 py-3 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-border text-sm font-bold text-zinc-200 shrink-0 transition">${timed ? '−5' : '−1'}</button>
-          <div class="flex-1 flex items-center justify-center bg-zinc-900 border border-zinc-700 focus-within:border-cyan-500 rounded-2xl px-3 py-2">
-            <input id="sport-set-modal-repsec" type="text" inputmode="numeric" value="${initSecond}" placeholder="${sportEsc(timed ? _t('sp.secShort') : _t('sp.repsShort'))}"
-              onfocus="this.select()" oninput="sanitizeSportNumInput(this, false)"
-              class="w-full bg-transparent text-3xl font-bold text-white text-center focus:outline-none tabular-nums" />
-            <span class="text-xs font-semibold text-zinc-400 shrink-0">${timed ? 's' : _t('sp.repsShort')}</span>
-          </div>
-          <button type="button" onclick="stepSportSetModalField('repsec', ${timed ? 5 : 1})"
-            class="px-3.5 py-3 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-border text-sm font-bold text-zinc-200 shrink-0 transition">${timed ? '+5' : '+1'}</button>
-        </div>
-        <div class="grid grid-cols-4 gap-1.5">
-          ${(timed ? [-15, -10, 10, 15] : [-3, -2, 2, 3]).map(delta => `
-            <button type="button" onclick="stepSportSetModalField('repsec', ${delta})"
-              class="py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-semibold text-zinc-300 transition">
-              ${delta > 0 ? `+${delta}` : `${delta}`}${timed ? 's' : ''}
-            </button>
-          `).join('')}
-        </div>
-      </div>
-
-      <div class="flex gap-2 pt-1">
-        <button type="button" onclick="saveSportSetInputModal(null, false)"
-          class="px-4 py-3 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-200 font-semibold text-xs transition">
-          ${_t('sp.save')}
-        </button>
-        <button type="submit"
-          class="flex-1 py-3 rounded-2xl bg-cyan-500 hover:bg-cyan-400 text-zinc-950 font-bold text-xs transition">
-          ${_t('sp.applyCheckSet')}
-        </button>
-      </div>
-    </form>
-  `);
-
-  setTimeout(() => {
-    const targetId = focusField === 'kg' ? 'sport-set-modal-kg' : 'sport-set-modal-repsec';
-    const inp = document.getElementById(targetId);
-    if (inp) {
-      inp.focus();
-      inp.select?.();
-    }
-  }, 40);
-}
-
 function saveSportSetInputModal(event, markDone = true) {
   if (event) event.preventDefault();
   if (!sportSetInputCtx || !sportDraft) return;
@@ -9197,8 +8721,8 @@ function openWorkoutSummaryModal(workout, prHits = []) {
 function saveWorkout() {
   const d = sportDraft;
   if (!d) return;
-  if (!d.date) return alert(typeof t === 'function' ? t('sp.errNoDate') : 'Bitte ein Datum wählen.');
-  if (!d.activityId) return alert(typeof t === 'function' ? t('sp.errNoActivity') : 'Bitte zuerst unter Habits eine Aktivität anlegen.');
+  if (!d.date) return showAlertDialog(typeof t === 'function' ? t('sp.errNoDate') : 'Bitte ein Datum wählen.');
+  if (!d.activityId) return showAlertDialog(typeof t === 'function' ? t('sp.errNoActivity') : 'Bitte zuerst unter Habits eine Aktivität anlegen.');
 
   let dur = Number(d.duration) || 0;
   if (!dur) {
@@ -9237,14 +8761,14 @@ function saveWorkout() {
         };
       })
       .filter(ex => ex.name && ex.sets.length > 0);
-    if (w.exercises.length === 0) return alert(typeof t === 'function' ? t('sp.errNoExSet') : 'Bitte mindestens eine Übung mit einem gültigen Satz (Wdh. oder Sek. > 0) erfassen.');
+    if (w.exercises.length === 0) return showAlertDialog(typeof t === 'function' ? t('sp.errNoExSet') : 'Bitte mindestens eine Übung mit einem gültigen Satz (Wdh. oder Sek. > 0) erfassen.');
   } else if (d.type === 'cardio') {
     w.distance = Number(d.distance) || 0;
     w.hr = Number(d.hr) || 0;
     w.elev = Number(d.elev) || 0;
-    if (!(w.distance > 0) && !(w.duration > 0)) return alert(typeof t === 'function' ? t('sp.errNoDistTime') : 'Bitte Distanz oder Zeit angeben.');
+    if (!(w.distance > 0) && !(w.duration > 0)) return showAlertDialog(typeof t === 'function' ? t('sp.errNoDistTime') : 'Bitte Distanz oder Zeit angeben.');
   } else if (!(w.duration > 0) && !w.notes) {
-    return alert(typeof t === 'function' ? t('sp.errNoDurNote') : 'Bitte Dauer oder Notiz angeben.');
+    return showAlertDialog(typeof t === 'function' ? t('sp.errNoDurNote') : 'Bitte Dauer oder Notiz angeben.');
   }
 
   // Neue PRs dieses Trainings vor dem Speichern ermitteln
