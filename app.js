@@ -1310,7 +1310,7 @@ function generateAppIconDataUrl(size) {
   return canvas.toDataURL('image/png');
 }
 
-const APP_VERSION = 'v20261229-627';
+const APP_VERSION = 'v20261229-628';
 let appVersionStatus = 'checking'; // 'checking' | 'current' | 'outdated' | 'offline'
 let appRemoteVersion = '';
 let appVersionLastCheckMs = 0;
@@ -14959,6 +14959,14 @@ function handleAppPopState(event) {
   const confirmEl = typeof document !== 'undefined' ? document.getElementById('confirmDialog') : null;
   if (confirmEl && typeof closeConfirmDialog === 'function') {
     closeConfirmDialog();
+    return;
+  }
+  const promptEl = typeof document !== 'undefined' ? document.getElementById('confirm-dialog-backdrop') : null;
+  if (promptEl) {
+    const cancelBtn = promptEl.querySelector('[data-pd-cancel], button');
+    if (cancelBtn && typeof cancelBtn.click === 'function') cancelBtn.click();
+    else promptEl.remove();
+    return;
   }
   if (typeof closeHeaderMenu === 'function') {
     closeHeaderMenu();
@@ -14968,10 +14976,25 @@ function handleAppPopState(event) {
     closeShoppingListModal(true);
     return;
   }
+  // Zentraler Overlay-Stack (LIFO): schließt immer nur das oberste Overlay ohne App-Navigation
+  if (typeof closeTopOverlay === 'function' && closeTopOverlay({ fromPopState: true })) {
+    return;
+  }
+  // Sicherheits-Fallback falls ein Overlay außerhalb des Stacks sichtbar ist
+  const barcodeEl = typeof document !== 'undefined' ? document.getElementById('barcodeModal') : null;
+  if (barcodeEl && !barcodeEl.classList.contains('hidden')) {
+    closeBarcodeModal({ fromPopState: true });
+    return;
+  }
   const modalBackdrop = typeof document !== 'undefined' ? document.getElementById('modal-backdrop') : null;
   if (modalBackdrop && !modalBackdrop.classList.contains('hidden')) {
-    closeModal();
-    if (appNavStack.length <= 1) return;
+    closeModal({ fromPopState: true });
+    return;
+  }
+  const moreBackdrop = typeof document !== 'undefined' ? document.getElementById('more-sheet-backdrop') : null;
+  if (moreBackdrop && !moreBackdrop.classList.contains('hidden')) {
+    closeMoreSheet({ fromPopState: true });
+    return;
   }
   if (appNavStack.length > 1 || !isHomeDashboardOverview()) {
     goBack(true);
@@ -20919,8 +20942,7 @@ function closeShoppingListModal(fromPopState = false) {
 
 function openShoppingListModal() {
   // Evtl. offenes Plan-Modal sauber schließen, damit die Einkaufsliste allein den ganzen Bildschirm einnimmt
-  const backdrop = document.getElementById('modal-backdrop');
-  if (backdrop) backdrop.classList.add('hidden');
+  if (typeof closeModal === 'function') closeModal({ syncHistory: false });
 
   const list = ensureShoppingList();
   const openItems = list.filter(it => !it.checked);
@@ -23841,21 +23863,220 @@ function openFitdaysDriveModal() {
   if (appLang !== 'de' && typeof applyTranslations === 'function') applyTranslations(overlay);
 }
 
+// ---------- ZENTRALER OVERLAY-MANAGER (Single Source of Truth) ----------
+const OVERLAY_REGISTRY = {
+  'more-sheet': {
+    backdropId: 'more-sheet-backdrop',
+    panelSelector: '#more-sheet-panel',
+    zIndex: 45,
+    close: (opts) => closeMoreSheet(opts)
+  },
+  'modal': {
+    backdropId: 'modal-backdrop',
+    panelSelector: '#modal-box',
+    zIndex: 55,
+    close: (opts) => closeModal(opts)
+  },
+  'barcode': {
+    backdropId: 'barcodeModal',
+    panelSelector: '#barcodeModal > div',
+    zIndex: 65,
+    close: (opts) => closeBarcodeModal(opts)
+  }
+};
+
+const overlayStack = [];
+const overlayPrevFocus = new Map();
+const overlayHistorySet = new Set();
+let overlayManagerInitialized = false;
+let pendingOverlayHistoryBack = null;
+let pendingOverlayHistoryId = null;
+
+function syncOverlayScrollLock() {
+  if (typeof document === 'undefined') return;
+  const hasOpen = overlayStack.length > 0;
+  if (document.documentElement) document.documentElement.classList.toggle('ff-overlay-open', hasOpen);
+  if (document.body) document.body.classList.toggle('ff-overlay-open', hasOpen);
+}
+
+function getOverlayPanel(id) {
+  const cfg = OVERLAY_REGISTRY[id];
+  if (!cfg || typeof document === 'undefined') return null;
+  return document.querySelector(cfg.panelSelector);
+}
+
+function focusOverlayPanel(id) {
+  const panel = getOverlayPanel(id);
+  if (!panel || typeof panel.focus !== 'function') return;
+  const focusNow = () => {
+    try {
+      if (!overlayStack.includes(id)) return;
+      if (!panel.hasAttribute('tabindex')) panel.setAttribute('tabindex', '-1');
+      panel.focus({ preventScroll: true });
+    } catch (_) {}
+  };
+  if (typeof requestAnimationFrame === 'function') requestAnimationFrame(focusNow);
+  else setTimeout(focusNow, 0);
+}
+
+function restoreOverlayFocus(id) {
+  const prev = overlayPrevFocus.get(id);
+  overlayPrevFocus.delete(id);
+  if (overlayStack.length > 0) {
+    focusOverlayPanel(overlayStack[overlayStack.length - 1]);
+    return;
+  }
+  if (prev && prev.isConnected && typeof prev.focus === 'function') {
+    try { prev.focus({ preventScroll: true }); } catch (_) {}
+  }
+}
+
+function initOverlayManager() {
+  if (overlayManagerInitialized || typeof document === 'undefined') return;
+  overlayManagerInitialized = true;
+
+  // Backdrop-Klick für #modal-backdrop und #barcodeModal (#more-sheet-backdrop besitzt bereits inline guard)
+  const modalBackdrop = document.getElementById('modal-backdrop');
+  if (modalBackdrop) {
+    modalBackdrop.addEventListener('click', (e) => {
+      if (e.target === modalBackdrop) closeModal();
+    });
+  }
+  const barcodeBackdrop = document.getElementById('barcodeModal');
+  if (barcodeBackdrop) {
+    barcodeBackdrop.addEventListener('click', (e) => {
+      if (e.target === barcodeBackdrop) closeBarcodeModal();
+    });
+  }
+
+  // Einziger zentraler Escape-Listener für alle drei Overlays (LIFO)
+  document.addEventListener('keydown', (e) => {
+    if (!e || e.key !== 'Escape' || e.defaultPrevented) return;
+    // Höhere Dialog-Ebenen (z-[80] / z-[10070]) behalten Vorrang
+    if (document.getElementById('confirmDialog') || document.getElementById('confirm-dialog-backdrop')) return;
+    if (overlayStack.length > 0) {
+      e.preventDefault();
+      closeTopOverlay();
+    }
+  });
+}
+
+function openOverlay(id) {
+  if (!OVERLAY_REGISTRY[id]) return;
+  initOverlayManager();
+
+  const existingIdx = overlayStack.indexOf(id);
+  if (existingIdx !== -1) {
+    // Bereits offen: nur nach oben auf den Stack holen, keinen doppelten History-Eintrag erzeugen
+    overlayStack.splice(existingIdx, 1);
+    overlayStack.push(id);
+    syncOverlayScrollLock();
+    focusOverlayPanel(id);
+    return;
+  }
+
+  if (typeof document !== 'undefined' && document.activeElement) {
+    overlayPrevFocus.set(id, document.activeElement);
+  }
+  overlayStack.push(id);
+  syncOverlayScrollLock();
+
+  if (typeof window !== 'undefined' && window.history) {
+    try {
+      const nextUrl = window.location ? String(window.location.href || '') : undefined;
+      if (pendingOverlayHistoryBack) {
+        // Direkter Overlay-Wechsel im selben Tick (z. B. closeModal(); openBarcodeModal()): replaceState statt back()+pushState()
+        clearTimeout(pendingOverlayHistoryBack);
+        pendingOverlayHistoryBack = null;
+        pendingOverlayHistoryId = null;
+        if (typeof window.history.replaceState === 'function') {
+          window.history.replaceState({ ffOverlay: id }, '', nextUrl);
+          overlayHistorySet.add(id);
+        }
+      } else if (typeof window.history.pushState === 'function') {
+        window.history.pushState({ ffOverlay: id }, '', nextUrl);
+        overlayHistorySet.add(id);
+      }
+    } catch (_) {}
+  }
+
+  focusOverlayPanel(id);
+}
+
+function closeOverlay(id, opts = {}) {
+  const fromPopState = !!(opts && opts.fromPopState);
+  const syncHistory = !(opts && opts.syncHistory === false);
+  const idx = overlayStack.indexOf(id);
+  if (idx !== -1) {
+    overlayStack.splice(idx, 1);
+  }
+  syncOverlayScrollLock();
+  restoreOverlayFocus(id);
+
+  if (!overlayHistorySet.has(id)) return;
+  overlayHistorySet.delete(id);
+
+  if (fromPopState || !syncHistory) return;
+  if (typeof window === 'undefined' || !window.history || typeof window.history.back !== 'function') return;
+  if (window.history.state && window.history.state.ffOverlay === id) {
+    if (pendingOverlayHistoryBack) {
+      clearTimeout(pendingOverlayHistoryBack);
+    }
+    pendingOverlayHistoryId = id;
+    pendingOverlayHistoryBack = setTimeout(() => {
+      const expectedId = pendingOverlayHistoryId;
+      pendingOverlayHistoryBack = null;
+      pendingOverlayHistoryId = null;
+      try {
+        if (window.history.state && window.history.state.ffOverlay === expectedId) {
+          ignorePopStateCount += 1;
+          setTimeout(() => { if (ignorePopStateCount > 0) ignorePopStateCount = 0; }, 120);
+          window.history.back();
+        }
+      } catch (_) {}
+    }, 0);
+  }
+}
+
+function closeTopOverlay(opts = {}) {
+  if (!overlayStack.length) return false;
+  const topId = overlayStack[overlayStack.length - 1];
+  const cfg = OVERLAY_REGISTRY[topId];
+  if (cfg && typeof cfg.close === 'function') {
+    cfg.close(opts);
+    return true;
+  }
+  closeOverlay(topId, opts);
+  return true;
+}
+
+if (typeof document !== 'undefined') {
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', initOverlayManager);
+  } else {
+    initOverlayManager();
+  }
+}
+
 // ---------- MODALS ----------
-const MODAL_BOX_DEFAULT_CLS = 'w-full sm:max-w-lg bg-card border border-border rounded-t-3xl sm:rounded-3xl p-5 max-h-[88vh] overflow-y-auto overflow-x-hidden shadow-2xl';
-const MODAL_BOX_FULL_CLS = 'w-full h-[100dvh] sm:h-[90vh] sm:max-h-[90vh] sm:max-w-4xl lg:max-w-5xl bg-card border-0 sm:border sm:border-border rounded-none sm:rounded-3xl p-0 overflow-hidden shadow-2xl flex flex-col';
+const MODAL_BOX_DEFAULT_CLS = 'w-full sm:max-w-lg bg-card border border-border rounded-t-3xl sm:rounded-3xl p-5 max-h-[88dvh] overflow-y-auto overflow-x-hidden shadow-2xl focus:outline-none';
+const MODAL_BOX_FULL_CLS = 'ff-modal-full w-full h-[100dvh] sm:h-[90vh] sm:max-h-[90vh] sm:max-w-4xl lg:max-w-5xl bg-card border-0 sm:border sm:border-border rounded-none sm:rounded-3xl p-0 overflow-hidden shadow-2xl flex flex-col focus:outline-none';
 
 function openModal(html, opts = {}) {
   const box = document.getElementById('modal-box');
+  const backdrop = document.getElementById('modal-backdrop');
+  if (!box || !backdrop) return;
   box.className = opts && opts.fullscreen ? MODAL_BOX_FULL_CLS : MODAL_BOX_DEFAULT_CLS;
   box.innerHTML = html;
   if (appLang !== 'de' && typeof applyTranslations === 'function') {
     applyTranslations(box);
   }
-  document.getElementById('modal-backdrop').classList.remove('hidden');
+  backdrop.classList.remove('hidden');
+  backdrop.setAttribute('aria-hidden', 'false');
+  openOverlay('modal');
 }
 
-function closeModal() {
+function closeModal(opts = {}) {
   if (typeof stopVoiceRecipeStreamOnly === 'function') stopVoiceRecipeStreamOnly();
   if (typeof stopVoiceQuickLogStreamOnly === 'function') stopVoiceQuickLogStreamOnly();
   if (typeof stopMealPlanVoiceStreamOnly === 'function') stopMealPlanVoiceStreamOnly();
@@ -23864,8 +24085,13 @@ function closeModal() {
   directLogTargetDate = null;
   vqlTargetDate = null;
   const box = document.getElementById('modal-box');
+  const backdrop = document.getElementById('modal-backdrop');
   if (box) box.className = MODAL_BOX_DEFAULT_CLS;
-  document.getElementById('modal-backdrop').classList.add('hidden');
+  if (backdrop) {
+    backdrop.classList.add('hidden');
+    backdrop.setAttribute('aria-hidden', 'true');
+  }
+  closeOverlay('modal', opts);
 }
 
 // Eigener Bestätigungsdialog im App-Design (Ersatz für window.confirm)
@@ -26141,6 +26367,8 @@ async function openBarcodeModal(mode = 'auto', targetDate = null) {
   const modal = document.getElementById('barcodeModal');
   if (!modal) return;
   modal.classList.remove('hidden');
+  modal.setAttribute('aria-hidden', 'false');
+  openOverlay('barcode');
   document.getElementById('scannedFoodPanel')?.classList.add('hidden');
   document.getElementById('scannerManualCard')?.classList.add('hidden');
   document.getElementById('scannerCamWrapper')?.classList.remove('hidden');
@@ -26167,15 +26395,22 @@ function dismissBarcodeModal() {
   if (wasStock && typeof openInventoryModal === 'function') openInventoryModal('stock');
 }
 
-function closeBarcodeModal() {
+let barcodeCameraSessionId = 0;
+
+function closeBarcodeModal(opts = {}) {
   barcodeTargetDate = null;
   barcodeJumpLock = false;
   stopBarcodeCamera();
   const modal = document.getElementById('barcodeModal');
-  if (modal) modal.classList.add('hidden');
+  if (modal) {
+    modal.classList.add('hidden');
+    modal.setAttribute('aria-hidden', 'true');
+  }
+  closeOverlay('barcode', opts);
 }
 
 function stopBarcodeCamera() {
+  barcodeCameraSessionId += 1;
   if (scannerRafId) {
     cancelAnimationFrame(scannerRafId);
     scannerRafId = null;
@@ -26187,8 +26422,13 @@ function stopBarcodeCamera() {
     torchBtn.classList.remove('bg-cyan-400/25', 'border-cyan-400/60', 'text-cyan-300');
   }
   if (scannerStream) {
-    scannerStream.getTracks().forEach(t => t.stop());
+    scannerStream.getTracks().forEach(t => { try { t.stop(); } catch (_) {} });
     scannerStream = null;
+  }
+  const videoEl = typeof document !== 'undefined' ? document.getElementById('barcodeVideo') : null;
+  if (videoEl) {
+    try { videoEl.pause(); } catch (_) {}
+    videoEl.srcObject = null;
   }
 }
 
@@ -26450,8 +26690,10 @@ async function createBarcodeReader(videoEl) {
 }
 
 async function startBarcodeCamera() {
+  const sessionId = ++barcodeCameraSessionId;
   const statusEl = document.getElementById('scannerStatus');
   const videoEl = document.getElementById('barcodeVideo');
+  const modal = document.getElementById('barcodeModal');
 
   let reader = null;
   try {
@@ -26461,10 +26703,12 @@ async function startBarcodeCamera() {
     if (statusEl) statusEl.textContent = 'Kamera-Scanner nicht verfügbar (offline?) – EAN unten eingeben.';
     return;
   }
+  if (sessionId !== barcodeCameraSessionId || (modal && modal.classList.contains('hidden'))) return;
 
   try {
+    let stream = null;
     try {
-      scannerStream = await navigator.mediaDevices.getUserMedia({
+      stream = await navigator.mediaDevices.getUserMedia({
         video: {
           facingMode: { ideal: 'environment' },
           width: { ideal: 1280 },
@@ -26473,11 +26717,16 @@ async function startBarcodeCamera() {
         audio: false
       });
     } catch (_) {
-      scannerStream = await navigator.mediaDevices.getUserMedia({
+      stream = await navigator.mediaDevices.getUserMedia({
         video: { facingMode: { ideal: 'environment' } },
         audio: false
       });
     }
+    if (sessionId !== barcodeCameraSessionId || (modal && modal.classList.contains('hidden'))) {
+      if (stream) stream.getTracks().forEach(t => { try { t.stop(); } catch (_) {} });
+      return;
+    }
+    scannerStream = stream;
     videoEl.srcObject = scannerStream;
     await videoEl.play();
     if (statusEl) statusEl.textContent = 'Barcode ins Feld halten…';
@@ -28153,14 +28402,19 @@ function openMoreSheet() {
   renderMoreSheetContent();
   backdrop.classList.remove('hidden');
   backdrop.setAttribute('aria-hidden', 'false');
+  openOverlay('more-sheet');
   renderBottomNav();
 }
 
-function closeMoreSheet() {
+function closeMoreSheet(opts = {}) {
   const backdrop = typeof document !== 'undefined' ? document.getElementById('more-sheet-backdrop') : null;
-  if (!backdrop || backdrop.classList.contains('hidden')) return;
+  if (!backdrop || backdrop.classList.contains('hidden')) {
+    closeOverlay('more-sheet', opts);
+    return;
+  }
   backdrop.classList.add('hidden');
   backdrop.setAttribute('aria-hidden', 'true');
+  closeOverlay('more-sheet', opts);
   renderBottomNav();
 }
 
@@ -28180,15 +28434,6 @@ function openMoreRoute(routeId) {
   } catch (err) {
     console.warn('[MoreSheet] Route konnte nicht geöffnet werden:', routeId, err);
   }
-}
-
-if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
-  document.addEventListener('keydown', (e) => {
-    if (e && e.key === 'Escape' && isMoreSheetOpen()) {
-      e.preventDefault();
-      closeMoreSheet();
-    }
-  });
 }
 
 function renderBottomNav() {
