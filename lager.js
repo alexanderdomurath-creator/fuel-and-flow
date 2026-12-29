@@ -455,6 +455,329 @@ function invItemCategory(it) {
 
 // ---------- Kategorien verwalten (Standard + eigene + CO₂e-Referenzwert) ----------
 const INV_CAT_COLORS = ['#34D399', '#38BDF8', '#4ADE80', '#FBBF24', '#FB7185', '#C084FC', '#22D3EE', '#F472B6', '#A78BFA'];
+const INV_CAT_AI_BATCH = 40;
+const INV_CAT_AI_HIGH_CONF = 0.85;
+
+let invCatModalTab = 'categories'; // 'categories' | 'uncategorized'
+let invCatUncatSearch = '';
+let invCatOnlySuggested = false;
+let invCatPending = {};            // { [foodId]: { cat: string, confidence: number|null, source: 'ai'|'manual' } }
+let invCatSelected = new Set();    // Set<foodId>
+let invCatBulkTarget = '';
+let invCatAiState = { running: false, done: 0, total: 0, itemsDone: 0, itemsTotal: 0, errors: 0, abort: null };
+
+function invUncategorizedItems() {
+  const invList = Object.values((state && state.inventory) || {});
+  return invList
+    .filter(it => it && (typeof invIsActiveItem !== 'function' || invIsActiveItem(it)) && !it.cat && !it.category)
+    .sort((a, b) => String(a.name || a.foodId || '').localeCompare(String(b.name || b.foodId || ''), 'de'));
+}
+
+function invResolveValidCategoryId(raw) {
+  invSyncCategories();
+  const s = String(raw || '').trim();
+  if (!s) return '';
+  const exact = INV_CATEGORIES.find(c => c.id === s);
+  if (exact) return exact.id;
+  const low = s.toLowerCase();
+  const byId = INV_CATEGORIES.find(c => String(c.id || '').trim().toLowerCase() === low);
+  if (byId) return byId.id;
+  const byLabel = INV_CATEGORIES.find(c => String(c.label || '').trim().toLowerCase() === low);
+  return byLabel ? byLabel.id : '';
+}
+
+function invParseAiCategoryResponse(rawText, allowedIdsSet) {
+  const cleaned = typeof aiExtractJson === 'function'
+    ? aiExtractJson(rawText)
+    : String(rawText || '').trim().replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/i, '').trim();
+  const parsed = JSON.parse(cleaned);
+  const arr = Array.isArray(parsed)
+    ? parsed
+    : (parsed && Array.isArray(parsed.suggestions) ? parsed.suggestions
+      : (parsed && Array.isArray(parsed.items) ? parsed.items
+        : (parsed && Array.isArray(parsed.results) ? parsed.results : [])));
+  const valid = [];
+  let dropped = 0;
+  for (const row of arr) {
+    if (!row || typeof row !== 'object') { dropped++; continue; }
+    const id = String(row.article_id ?? row.id ?? '').trim();
+    const rawCat = row.suggested_category ?? row.category ?? '';
+    const cat = invResolveValidCategoryId(rawCat);
+    if (!id || !cat || (allowedIdsSet && !allowedIdsSet.has(id))) { dropped++; continue; }
+    const confRaw = Number(row.confidence);
+    const confidence = Number.isFinite(confRaw) ? Math.max(0, Math.min(1, confRaw)) : null;
+    valid.push({ article_id: id, suggested_category: cat, confidence });
+  }
+  return { valid, dropped };
+}
+
+function invCatVisibleUncategorized(allUncat) {
+  const q = String(invCatUncatSearch || '').trim().toLowerCase();
+  return allUncat.filter(it => {
+    if (invCatOnlySuggested && !invCatPending[it.foodId]) return false;
+    if (!q) return true;
+    return String(it.name || '').toLowerCase().includes(q) || String(it.foodId || '').toLowerCase().includes(q);
+  });
+}
+
+function invCatConfBadgeHtml(entry) {
+  const _t = (k, p, fb) => typeof t === 'function' ? t(k, p) : fb;
+  if (!entry) return '';
+  if (entry.source === 'manual') {
+    return `<span class="text-[9px] px-1.5 py-0.5 rounded bg-cyan-500/15 border border-cyan-500/30 text-cyan-300 shrink-0">${_t('lg.catConfManual', null, 'Manuell')}</span>`;
+  }
+  if (entry.confidence === null || entry.confidence === undefined) return '';
+  const pct = Math.round(Number(entry.confidence) * 100);
+  const tone = entry.confidence >= INV_CAT_AI_HIGH_CONF
+    ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300'
+    : (entry.confidence >= 0.6
+      ? 'bg-amber-500/15 border-amber-500/35 text-amber-300'
+      : 'bg-rose-500/15 border-rose-500/35 text-rose-300');
+  return `<span class="text-[9px] px-1.5 py-0.5 rounded border ${tone} shrink-0 tabular-nums" title="${invEsc(_t('lg.catConfTitle', { pct }, `KI-Konfidenz: ${pct} %`))}">${pct}%</span>`;
+}
+
+function invCatCloseModal() {
+  if (invCatAiState.running && invCatAiState.abort) {
+    try { invCatAiState.abort.abort(); } catch (_) {}
+  }
+  closeModal();
+  render();
+}
+
+function invCatSwitchTab(tab) {
+  invCatModalTab = tab === 'uncategorized' ? 'uncategorized' : 'categories';
+  invOpenCategoryModal();
+}
+
+function invCatSetSearch(val) {
+  invCatUncatSearch = String(val || '');
+  invOpenCategoryModal();
+  const el = document.getElementById('invCatUncatSearch');
+  if (el) {
+    el.focus();
+    const len = el.value.length;
+    try { el.setSelectionRange(len, len); } catch (_) {}
+  }
+}
+
+function invCatToggleOnlySuggested(checked) {
+  invCatOnlySuggested = !!checked;
+  invOpenCategoryModal();
+}
+
+function invCatToggleSelect(key, checked) {
+  if (checked) invCatSelected.add(key); else invCatSelected.delete(key);
+  invOpenCategoryModal();
+}
+
+function invCatToggleSelectAllVisible(checked) {
+  const vis = invCatVisibleUncategorized(invUncategorizedItems());
+  vis.forEach(it => {
+    if (checked) invCatSelected.add(it.foodId); else invCatSelected.delete(it.foodId);
+  });
+  invOpenCategoryModal();
+}
+
+function invCatSetPending(key, value) {
+  const cat = invResolveValidCategoryId(value);
+  if (cat) {
+    invCatPending[key] = { cat, confidence: null, source: 'manual' };
+    invCatSelected.add(key);
+  } else {
+    delete invCatPending[key];
+    invCatSelected.delete(key);
+  }
+  invOpenCategoryModal();
+}
+
+function invCatSetBulkTarget(val) {
+  invCatBulkTarget = String(val || '');
+}
+
+function invCatApplyBulkToSelected() {
+  const selEl = document.getElementById('invCatBulkSelect');
+  const raw = selEl ? selEl.value : invCatBulkTarget;
+  const cat = invResolveValidCategoryId(raw);
+  if (!cat || !invCatSelected.size) return;
+  invCatBulkTarget = cat;
+  invCatSelected.forEach(key => {
+    if (state.inventory && state.inventory[key]) {
+      invCatPending[key] = { cat, confidence: null, source: 'manual' };
+    }
+  });
+  invOpenCategoryModal();
+}
+
+function invCatApplyAssignments(pairs) {
+  invEnsureState();
+  invSyncCategories();
+  const now = new Date().toISOString();
+  let saved = 0;
+  const updatedKeys = new Set();
+  for (const p of (pairs || [])) {
+    if (!p || !p.key) continue;
+    const it = state.inventory && state.inventory[p.key];
+    const cat = invResolveValidCategoryId(p.category);
+    if (!it || !cat) continue;
+    it.category = cat;
+    if (typeof invApplyAutoPieceTracking === 'function') invApplyAutoPieceTracking(it);
+    it.lastUpdated = now;
+    updatedKeys.add(p.key);
+    delete invCatPending[p.key];
+    invCatSelected.delete(p.key);
+    saved++;
+  }
+  if (!saved) return 0;
+  if (Array.isArray(state.materials)) {
+    state.materials.forEach(m => {
+      if (!m || m.deleted_at || !m.invKey || !updatedKeys.has(m.invKey)) return;
+      const inv = state.inventory[m.invKey];
+      if (inv && inv.category) {
+        m.category = inv.category;
+        m.updated_at = now;
+      }
+    });
+  }
+  saveState();
+  const _t = (k, p, fb) => typeof t === 'function' ? t(k, p) : fb;
+  if (typeof showToast === 'function') showToast(_t('lg.catSavedToast', { n: saved }, `${saved} Artikel kategorisiert.`));
+  invOpenCategoryModal(_t('lg.catSavedToast', { n: saved }, `${saved} Artikel kategorisiert.`));
+  render();
+  return saved;
+}
+
+function invCatSaveOne(key) {
+  const pend = invCatPending[key];
+  if (!pend || !pend.cat) return;
+  invCatApplyAssignments([{ key, category: pend.cat }]);
+}
+
+function invCatSaveSelected() {
+  const pairs = [];
+  invCatSelected.forEach(key => {
+    const pend = invCatPending[key];
+    if (pend && pend.cat) pairs.push({ key, category: pend.cat });
+  });
+  if (!pairs.length) return;
+  invCatApplyAssignments(pairs);
+}
+
+function invCatApplyHighConfidence() {
+  const pairs = [];
+  Object.entries(invCatPending).forEach(([key, entry]) => {
+    if (entry && entry.source === 'ai' && entry.cat && Number(entry.confidence) >= INV_CAT_AI_HIGH_CONF) {
+      pairs.push({ key, category: entry.cat });
+    }
+  });
+  if (!pairs.length) return;
+  invCatApplyAssignments(pairs);
+}
+
+function invCatCancelAi() {
+  if (invCatAiState.abort) {
+    try { invCatAiState.abort.abort(); } catch (_) {}
+  }
+}
+
+async function invCatRunAiSuggestions() {
+  const _t = (k, p, fb) => typeof t === 'function' ? t(k, p) : fb;
+  if (invCatAiState.running) return;
+  invEnsureState();
+  invSyncCategories();
+
+  const hasKey = (typeof hasSavedAiKey === 'function' && hasSavedAiKey())
+    || (typeof GEMINI_KEY_STORAGE === 'string' && !!(localStorage.getItem(GEMINI_KEY_STORAGE) || '').trim());
+  if (!hasKey) {
+    invOpenCategoryModal(_t('lg.catAiNoKey', null, 'Kein KI-API-Key hinterlegt. Bitte zuerst in den Einstellungen einen Key konfigurieren.'));
+    return;
+  }
+  if (typeof aiGenerate !== 'function') {
+    invOpenCategoryModal(_t('lg.catAiMissingAdapter', null, 'KI-Adapter nicht geladen.'));
+    return;
+  }
+
+  const allUncat = invUncategorizedItems();
+  // Behalte bereits manuell geänderte Einträge unangetastet
+  const todo = allUncat.filter(it => !(invCatPending[it.foodId] && invCatPending[it.foodId].source === 'manual'));
+  if (!todo.length) {
+    invOpenCategoryModal();
+    return;
+  }
+
+  const catIds = INV_CATEGORIES.map(c => c.id);
+  const batches = [];
+  for (let i = 0; i < todo.length; i += INV_CAT_AI_BATCH) batches.push(todo.slice(i, i + INV_CAT_AI_BATCH));
+
+  const ctrl = new AbortController();
+  invCatAiState = { running: true, done: 0, total: batches.length, itemsDone: 0, itemsTotal: todo.length, errors: 0, abort: ctrl };
+  invCatModalTab = 'uncategorized';
+  invOpenCategoryModal();
+
+  let added = 0;
+  let droppedTotal = 0;
+  const sysPrompt = 'Du bist ein präziser Klassifizierungs-Assistent für Lebensmittel- und Haushaltsartikel in einer Vorrats-App. Antworte AUSSCHLIESSLICH mit einem validen JSON-Array ohne Markdown oder Erklärtext.';
+
+  for (let bi = 0; bi < batches.length; bi++) {
+    if (ctrl.signal.aborted) break;
+    const batch = batches[bi];
+    const allowedIds = new Set(batch.map(it => it.foodId));
+    const payload = batch.map(it => ({ article_id: it.foodId, name: String(it.name || it.foodId).trim() }));
+    const prompt = [
+      'Ordne jeden der folgenden Artikel exakt einer Kategorie aus dieser Liste zu:',
+      JSON.stringify(catIds),
+      '',
+      'Regeln:',
+      '- Verwende ausschließlich exakte Kategorienamen aus der obigen Liste.',
+      '- Gib ein striktes JSON-Array zurück im Format:',
+      '  [{"article_id":"...","suggested_category":"...","confidence":0.92}]',
+      '- "confidence" ist eine Zahl zwischen 0 und 1.',
+      '- Pflanzliche Fleisch-/Milchalternativen (Tofu, Haferdrink, Sojamilch, vegane Produkte) gehören in "Pflanzliche Alternativen".',
+      '- Supplements/Medikamente gehören in "Medikamente / Supplements".',
+      '- Non-Food (Hygiene, Haushalt) gehört in "Haushalt & Hygiene".',
+      '',
+      'Artikel:',
+      JSON.stringify(payload)
+    ].join('\n');
+
+    try {
+      const res = await aiGenerate({
+        parts: [{ text: prompt }],
+        system: sysPrompt,
+        jsonMode: true,
+        temperature: 0.1,
+        maxTokens: 4096,
+        timeoutMs: 45000,
+        signal: ctrl.signal
+      });
+      const parsed = invParseAiCategoryResponse(res && res.text, allowedIds);
+      parsed.valid.forEach(v => {
+        if (invCatPending[v.article_id] && invCatPending[v.article_id].source === 'manual') return;
+        invCatPending[v.article_id] = { cat: v.suggested_category, confidence: v.confidence, source: 'ai' };
+        added++;
+      });
+      droppedTotal += parsed.dropped;
+    } catch (err) {
+      if (ctrl.signal.aborted) break;
+      invCatAiState.errors++;
+      console.warn('[invCatAi] Batch fehlgeschlagen:', bi + 1, err);
+    }
+    invCatAiState.done = bi + 1;
+    invCatAiState.itemsDone = Math.min(todo.length, invCatAiState.itemsDone + batch.length);
+    if (invCatModalTab === 'uncategorized') invOpenCategoryModal();
+  }
+
+  const errs = invCatAiState.errors;
+  invCatAiState = { running: false, done: 0, total: 0, itemsDone: 0, itemsTotal: 0, errors: 0, abort: null };
+  const parts = [];
+  if (added > 0 || droppedTotal > 0) {
+    const droppedTxt = droppedTotal > 0 ? _t('lg.catAiDropped', { n: droppedTotal }, ` (${droppedTotal} verworfen)`) : '';
+    parts.push(_t('lg.catAiDone', { n: added, dropped: droppedTxt }, `${added} Vorschläge erhalten${droppedTxt}.`));
+  }
+  if (errs > 0) {
+    parts.push(_t('lg.catAiBatchErr', { n: errs }, `${errs} Batch(es) fehlgeschlagen – vorhandene Vorschläge bleiben erhalten.`));
+  }
+  invOpenCategoryModal(parts.join(' '));
+}
 
 function invCategoryUsageCounts() {
   invEnsureState();
@@ -488,59 +811,159 @@ function invCategoryUsageCounts() {
   return counts;
 }
 
-function invOpenCategoryModal(msg) {
+function invOpenCategoryModal(msg, tab) {
+  const _t = (k, p, fb) => typeof t === 'function' ? t(k, p) : fb;
+  if (tab === 'categories' || tab === 'uncategorized') invCatModalTab = tab;
   invEnsureState();
   invSyncCategories();
   const custom = invCustomCategories();
   const counts = invCategoryUsageCounts();
   const totalActive = Object.values(counts).reduce((s, n) => s + n, 0);
-  const co2Badge = c => {
-    if (c.isRecipeCategory) return `<span class="text-[9px] px-1.5 py-0.5 rounded bg-teal-500/15 border border-teal-500/30 text-teal-300 shrink-0" title="${invEsc(c.co2Source || '')}">aus Zutaten</span>`;
-    if (c.isNonFood) return `<span class="text-[9px] px-1.5 py-0.5 rounded bg-zinc-800 border border-border text-zinc-400 shrink-0" title="${invEsc(c.co2Source || '')}">0 kg · NF</span>`;
-    if (c.co2KgPerUnit === null || c.co2KgPerUnit === undefined) return '';
-    const v = Number(c.co2KgPerUnit).toFixed(1).replace('.', ',');
-    const tone = c.co2KgPerUnit >= 4 ? 'bg-rose-500/15 border-rose-500/35 text-rose-300' : (c.co2KgPerUnit >= 1.5 ? 'bg-amber-500/15 border-amber-500/35 text-amber-300' : 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300');
-    return `<span class="text-[9px] px-1.5 py-0.5 rounded border ${tone} shrink-0 tabular-nums" title="${invEsc(`${c.co2Source || ''}${c.co2Year ? ' (' + c.co2Year + ')' : ''}`)}">${v} kg/${invEsc(c.co2Unit || 'kg')}</span>`;
-  };
-  const rows = custom.length ? custom.map((c, i) => `
-    <div class="flex items-center gap-2">
-      <input type="color" value="${/^#[0-9a-f]{6}$/i.test(c.color) ? c.color : '#94a3b8'}" onchange="invCatUpdate(${i}, 'color', this.value)" class="w-8 h-8 shrink-0 rounded-lg bg-zinc-900 border border-border p-0.5" aria-label="${typeof t === 'function' ? t('lg.catColorAria') : 'Farbe'}" />
-      <input type="text" value="${invEsc(c.id)}" maxlength="30" onchange="invCatUpdate(${i}, 'id', this.value)" class="min-w-0 flex-1 px-2.5 py-1.5 rounded-lg bg-zinc-900 border border-border text-xs text-white focus:outline-none focus:border-cyan-500" />
-      <span class="text-[10px] text-zinc-400 shrink-0 tabular-nums">${typeof t === 'function' ? t('lg.catArtAbbr', { n: counts[c.id] || 0 }) : `${counts[c.id] || 0} Art.`}</span>
-      <button type="button" onclick="invCatDelete(${i})" class="text-zinc-500 hover:text-rose-400 px-1.5 py-1" aria-label="${typeof t === 'function' ? t('lg.catDelAria') : 'Löschen'}">✕</button>
-    </div>`).join('') : `<p class="text-[11px] text-zinc-500">${typeof t === 'function' ? t('lg.noCustomCats') : 'Noch keine eigenen Kategorien.'}</p>`;
+  const uncatAll = invUncategorizedItems();
+  const uncatCount = uncatAll.length;
+  // Verwaiste Pending-/Auswahl-Einträge aufräumen, falls Artikel inzwischen kategorisiert/gelöscht wurden
+  const uncatIds = new Set(uncatAll.map(it => it.foodId));
+  Object.keys(invCatPending).forEach(k => { if (!uncatIds.has(k)) delete invCatPending[k]; });
+  invCatSelected.forEach(k => { if (!uncatIds.has(k)) invCatSelected.delete(k); });
+
+  const isUncat = invCatModalTab === 'uncategorized';
+  const tabsHtml = `
+    <div class="flex items-center gap-1 p-1 rounded-xl bg-zinc-900 border border-border">
+      <button type="button" onclick="invCatSwitchTab('categories')" class="flex-1 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold transition ${!isUncat ? 'bg-zinc-800 text-white shadow-sm' : 'text-zinc-400 hover:text-zinc-200'}">${_t('lg.catTabCategories', null, 'Kategorien')}</button>
+      <button type="button" onclick="invCatSwitchTab('uncategorized')" class="flex-1 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold transition tabular-nums ${isUncat ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/35' : 'text-zinc-400 hover:text-zinc-200'}">${_t('lg.catTabUncat', { n: uncatCount }, `Ohne Kategorie (${uncatCount})`)}</button>
+    </div>`;
+
+  let bodyHtml = '';
+  if (!isUncat) {
+    const co2Badge = c => {
+      if (c.isRecipeCategory) return `<span class="text-[9px] px-1.5 py-0.5 rounded bg-teal-500/15 border border-teal-500/30 text-teal-300 shrink-0" title="${invEsc(c.co2Source || '')}">aus Zutaten</span>`;
+      if (c.isNonFood) return `<span class="text-[9px] px-1.5 py-0.5 rounded bg-zinc-800 border border-border text-zinc-400 shrink-0" title="${invEsc(c.co2Source || '')}">0 kg · NF</span>`;
+      if (c.co2KgPerUnit === null || c.co2KgPerUnit === undefined) return '';
+      const v = Number(c.co2KgPerUnit).toFixed(1).replace('.', ',');
+      const tone = c.co2KgPerUnit >= 4 ? 'bg-rose-500/15 border-rose-500/35 text-rose-300' : (c.co2KgPerUnit >= 1.5 ? 'bg-amber-500/15 border-amber-500/35 text-amber-300' : 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300');
+      return `<span class="text-[9px] px-1.5 py-0.5 rounded border ${tone} shrink-0 tabular-nums" title="${invEsc(`${c.co2Source || ''}${c.co2Year ? ' (' + c.co2Year + ')' : ''}`)}">${v} kg/${invEsc(c.co2Unit || 'kg')}</span>`;
+    };
+    const rows = custom.length ? custom.map((c, i) => `
+      <div class="flex items-center gap-2">
+        <input type="color" value="${/^#[0-9a-f]{6}$/i.test(c.color) ? c.color : '#94a3b8'}" onchange="invCatUpdate(${i}, 'color', this.value)" class="w-8 h-8 shrink-0 rounded-lg bg-zinc-900 border border-border p-0.5" aria-label="${_t('lg.catColorAria', null, 'Farbe')}" />
+        <input type="text" value="${invEsc(c.id)}" maxlength="30" onchange="invCatUpdate(${i}, 'id', this.value)" class="min-w-0 flex-1 px-2.5 py-1.5 rounded-lg bg-zinc-900 border border-border text-xs text-white focus:outline-none focus:border-cyan-500" />
+        <span class="text-[10px] text-zinc-400 shrink-0 tabular-nums">${_t('lg.catArtAbbr', { n: counts[c.id] || 0 }, `${counts[c.id] || 0} Art.`)}</span>
+        <button type="button" onclick="invCatDelete(${i})" class="text-zinc-500 hover:text-rose-400 px-1.5 py-1" aria-label="${_t('lg.catDelAria', null, 'Löschen')}">✕</button>
+      </div>`).join('') : `<p class="text-[11px] text-zinc-500">${_t('lg.noCustomCats', null, 'Noch keine eigenen Kategorien.')}</p>`;
+    bodyHtml = `
+      <div class="space-y-1.5 max-h-[50vh] overflow-y-auto pr-1">
+        <p class="text-[10px] uppercase tracking-wide text-zinc-500">${_t('lg.catGroupStd', null, 'Standard (17 + Fallback)')}</p>
+        ${INV_CATEGORIES.filter(c => !c.custom).map(c => `
+        <div class="flex items-center gap-2 rounded-xl bg-zinc-900/50 border border-white/[0.04] px-1.5 py-1">
+          <input type="color" value="${c.color}" onchange="invCatBuiltin('${invEsc(c.id)}', 'color', this.value)" class="w-7 h-7 shrink-0 rounded-lg bg-zinc-900 border border-border p-0.5" aria-label="${_t('lg.catColorAria', null, 'Farbe')}" />
+          <input type="text" value="${invEsc(c.label)}" maxlength="32" onchange="invCatBuiltin('${invEsc(c.id)}', 'label', this.value)" class="min-w-0 flex-1 px-2 py-1 rounded-lg bg-zinc-900 border border-border text-xs text-white focus:outline-none focus:border-cyan-500" />
+          ${co2Badge(c)}
+          <span class="text-[10px] text-zinc-400 shrink-0 tabular-nums w-12 text-right">${_t('lg.catArtAbbr', { n: counts[c.id] || 0 }, `${counts[c.id] || 0} Art.`)}</span>
+          ${invCategoryOverrides()[c.id] ? `<button type="button" onclick="invCatBuiltin('${invEsc(c.id)}', 'reset')" class="text-[10px] text-sky-300 underline px-1 shrink-0">Reset</button>` : ''}
+        </div>`).join('')}
+        <p class="text-[10px] uppercase tracking-wide text-zinc-500 pt-2">${_t('lg.catGroupCustom', null, 'Eigene')}</p>
+        ${rows}
+      </div>
+      <div class="flex items-center gap-2 pt-1 border-t border-border">
+        <input id="invCatNewColor" type="color" value="${INV_CAT_COLORS[custom.length % INV_CAT_COLORS.length]}" class="w-8 h-8 shrink-0 rounded-lg bg-zinc-900 border border-border p-0.5 mt-2" aria-label="${_t('lg.catColorAria', null, 'Farbe')}" />
+        <input id="invCatNewName" type="text" maxlength="32" placeholder="${_t('lg.catNewPh', null, 'Neue Kategorie')}" onkeydown="if(event.key==='Enter')invCatAdd()" class="min-w-0 flex-1 mt-2 px-2.5 py-1.5 rounded-lg bg-zinc-900 border border-border text-xs text-white focus:outline-none focus:border-cyan-500" />
+        <button type="button" onclick="invCatAdd()" class="mt-2 px-3 py-1.5 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-zinc-950 text-xs font-semibold">${_t('lg.btnAdd', null, 'Hinzufügen')}</button>
+      </div>`;
+  } else {
+    const visible = invCatVisibleUncategorized(uncatAll);
+    const hasPendingCount = Object.keys(invCatPending).length;
+    const highConfCount = Object.values(invCatPending).filter(e => e && e.source === 'ai' && e.cat && Number(e.confidence) >= INV_CAT_AI_HIGH_CONF).length;
+    const selectedWithCatCount = Array.from(invCatSelected).filter(k => invCatPending[k] && invCatPending[k].cat).length;
+    const allVisSelected = visible.length > 0 && visible.every(it => invCatSelected.has(it.foodId));
+    const catOptionsHtml = selectedId => `<option value="">${invEsc(_t('lg.catChooseCat', null, 'Kategorie wählen…'))}</option>` +
+      INV_CATEGORIES.map(c => `<option value="${invEsc(c.id)}" ${selectedId === c.id ? 'selected' : ''}>${invEsc(c.label || c.id)}</option>`).join('');
+
+    const progressPct = invCatAiState.itemsTotal > 0 ? Math.round((invCatAiState.itemsDone / invCatAiState.itemsTotal) * 100) : 0;
+    const aiBarHtml = invCatAiState.running ? `
+      <div class="rounded-xl bg-zinc-900 border border-cyan-500/35 p-2.5 space-y-1.5">
+        <div class="flex items-center justify-between gap-2 text-[11px]">
+          <span class="text-cyan-300 font-medium">${_t('lg.catAiProgress', { done: invCatAiState.done, total: invCatAiState.total, items: invCatAiState.itemsDone, all: invCatAiState.itemsTotal }, `Batch ${invCatAiState.done}/${invCatAiState.total} · ${invCatAiState.itemsDone}/${invCatAiState.itemsTotal} Artikel…`)}</span>
+          <button type="button" onclick="invCatCancelAi()" class="text-[10px] text-rose-300 hover:text-rose-200 underline shrink-0">${_t('lg.catAiCancel', null, 'Abbrechen')}</button>
+        </div>
+        <div class="h-1.5 rounded-full bg-zinc-800 overflow-hidden"><div class="h-full bg-cyan-400 transition-all" style="width:${progressPct}%"></div></div>
+      </div>` : '';
+
+    const listHtml = !uncatCount
+      ? `<p class="text-xs text-emerald-300 py-6 text-center">${_t('lg.catUncatEmpty', null, 'Alle aktiven Artikel sind bereits kategorisiert.')}</p>`
+      : (!visible.length
+        ? `<p class="text-xs text-zinc-400 py-6 text-center">${_t('lg.catUncatNoMatch', null, 'Keine Treffer für den aktuellen Filter.')}</p>`
+        : visible.map(it => {
+            const k = it.foodId;
+            const pend = invCatPending[k];
+            const checked = invCatSelected.has(k);
+            const escK = invEsc(k);
+            return `
+            <div class="flex flex-col sm:flex-row sm:items-center gap-1.5 sm:gap-2 rounded-xl bg-zinc-900/60 border border-white/[0.05] px-2.5 py-2">
+              <div class="flex items-center gap-2 min-w-0 flex-1">
+                <input type="checkbox" ${checked ? 'checked' : ''} onchange="invCatToggleSelect('${escK}', this.checked)" class="w-4 h-4 shrink-0 rounded accent-cyan-500" />
+                <span class="min-w-0 flex-1 text-xs text-white truncate" title="${invEsc(it.name || k)}">${invEsc(it.name || k)}</span>
+                ${invCatConfBadgeHtml(pend)}
+              </div>
+              <div class="flex items-center gap-1.5 pl-6 sm:pl-0 shrink-0">
+                <select onchange="invCatSetPending('${escK}', this.value)" class="min-w-0 flex-1 sm:w-44 px-2 py-1 rounded-lg bg-zinc-950 border border-border text-[11px] text-zinc-100 focus:outline-none focus:border-cyan-500">
+                  ${catOptionsHtml(pend ? pend.cat : '')}
+                </select>
+                ${pend && pend.cat ? `<button type="button" onclick="invCatSaveOne('${escK}')" title="${invEsc(_t('lg.catSaveOneAria', null, 'Zuweisung speichern'))}" aria-label="${invEsc(_t('lg.catSaveOneAria', null, 'Zuweisung speichern'))}" class="px-2 py-1 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/40 text-emerald-300 text-[11px] font-semibold shrink-0">✓</button>` : ''}
+              </div>
+            </div>`;
+          }).join(''));
+
+    bodyHtml = `
+      <div class="flex flex-wrap items-center gap-2">
+        <input id="invCatUncatSearch" type="search" value="${invEsc(invCatUncatSearch)}" oninput="invCatSetSearch(this.value)" placeholder="${invEsc(_t('lg.catSearchPh', null, 'Artikel suchen…'))}" class="min-w-0 flex-1 px-2.5 py-1.5 rounded-lg bg-zinc-900 border border-border text-xs text-white focus:outline-none focus:border-cyan-500" />
+        <button type="button" onclick="invCatRunAiSuggestions()" ${invCatAiState.running || !uncatCount ? 'disabled' : ''} class="px-3 py-1.5 rounded-lg bg-cyan-500 hover:bg-cyan-400 disabled:opacity-50 text-zinc-950 text-xs font-semibold shrink-0 whitespace-nowrap">${_t('lg.catAiBtn', null, 'KI-Vorschläge generieren')}</button>
+      </div>
+      ${aiBarHtml}
+      ${uncatCount ? `
+      <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] text-zinc-400 px-0.5">
+        <label class="inline-flex items-center gap-1.5 cursor-pointer">
+          <input type="checkbox" ${allVisSelected ? 'checked' : ''} onchange="invCatToggleSelectAllVisible(this.checked)" class="w-3.5 h-3.5 rounded accent-cyan-500" />
+          <span>${_t('lg.catSelectAll', null, 'Alle sichtbaren')} (${visible.length})</span>
+        </label>
+        ${hasPendingCount ? `
+        <label class="inline-flex items-center gap-1.5 cursor-pointer">
+          <input type="checkbox" ${invCatOnlySuggested ? 'checked' : ''} onchange="invCatToggleOnlySuggested(this.checked)" class="w-3.5 h-3.5 rounded accent-cyan-500" />
+          <span>${_t('lg.catOnlySuggested', null, 'Nur mit Vorschlag')} (${hasPendingCount})</span>
+        </label>` : ''}
+      </div>` : ''}
+      <div class="space-y-1.5 max-h-[42vh] overflow-y-auto pr-1">${listHtml}</div>
+      ${uncatCount ? `
+      <div class="space-y-2 pt-2 border-t border-border">
+        <div class="flex flex-wrap items-center gap-2">
+          <select id="invCatBulkSelect" onchange="invCatSetBulkTarget(this.value)" class="min-w-0 flex-1 px-2.5 py-1.5 rounded-lg bg-zinc-900 border border-border text-[11px] text-zinc-100 focus:outline-none focus:border-cyan-500">
+            <option value="">${invEsc(_t('lg.catBulkAssignLabel', null, 'Ausgewählte zuweisen an…'))}</option>
+            ${INV_CATEGORIES.map(c => `<option value="${invEsc(c.id)}" ${invCatBulkTarget === c.id ? 'selected' : ''}>${invEsc(c.label || c.id)}</option>`).join('')}
+          </select>
+          <button type="button" onclick="invCatApplyBulkToSelected()" ${!invCatSelected.size ? 'disabled' : ''} class="px-2.5 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 disabled:opacity-40 border border-border text-zinc-100 text-[11px] font-semibold shrink-0">${_t('lg.catBulkApply', null, 'Zuweisen')}</button>
+        </div>
+        <div class="flex flex-wrap items-center justify-end gap-2">
+          ${highConfCount > 0 ? `<button type="button" onclick="invCatApplyHighConfidence()" class="px-3 py-1.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/40 text-emerald-300 text-xs font-semibold">${_t('lg.catAiApplyHigh', { n: highConfCount }, `Sichere Vorschläge übernehmen (${highConfCount})`)}</button>` : ''}
+          ${selectedWithCatCount > 0 ? `<button type="button" onclick="invCatSaveSelected()" class="px-3 py-1.5 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-zinc-950 text-xs font-semibold">${_t('lg.catBulkSave', { n: selectedWithCatCount }, `Ausgewählte speichern (${selectedWithCatCount})`)}</button>` : ''}
+        </div>
+      </div>` : ''}`;
+  }
+
   openModal(`
     <div class="space-y-3">
       <div class="flex items-start justify-between gap-2">
         <div>
-          <h3 class="text-base font-semibold text-white">${typeof t === 'function' ? t('lg.catTitle') : 'Artikelkategorien'}</h3>
-          <p class="text-[11px] text-zinc-400">${typeof t === 'function' ? t('lg.catDesc') : '17 Standardkategorien (+ Sonstiges) inkl. validierter CO₂e-Referenzwerte (ifeu 2020, Poore &amp; Nemecek 2018, Agribalyse/CONCITO).'}</p>
+          <h3 class="text-base font-semibold text-white">${_t('lg.catTitle', null, 'Artikelkategorien')}</h3>
+          <p class="text-[11px] text-zinc-400">${_t('lg.catDesc', null, '17 Standardkategorien (+ Sonstiges) inkl. validierter CO₂e-Referenzwerte (ifeu 2020, Poore &amp; Nemecek 2018, Agribalyse/CONCITO).')}</p>
         </div>
-        <button type="button" onclick="closeModal(); render()" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
+        <button type="button" onclick="invCatCloseModal()" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
       </div>
       ${msg ? `<p class="text-[11px] text-cyan-300">${invEsc(msg)}</p>` : ''}
-      <div class="flex items-center justify-between text-[10px] text-zinc-400 px-1">
-        <span>Gesamt aktive Artikel (inkl. Rezepte): <b class="text-white tabular-nums">${totalActive}</b></span>
-        <span>CO₂e-Einheit: <b class="text-zinc-300">kg CO₂e / kg bzw. l</b></span>
+      <div class="flex flex-wrap items-center justify-between gap-1 text-[10px] text-zinc-400 px-1">
+        <span>${_t('lg.catCountSummary', null, 'Gesamt aktive Artikel (inkl. Rezepte):')} <b class="text-white tabular-nums">${totalActive}</b></span>
+        <span>${_t('lg.catCo2UnitLabel', null, 'CO₂e-Einheit:')} <b class="text-zinc-300">kg CO₂e / kg bzw. l</b></span>
       </div>
-      <div class="space-y-1.5 max-h-[55vh] overflow-y-auto pr-1">
-        <p class="text-[10px] uppercase tracking-wide text-zinc-500">${typeof t === 'function' ? t('lg.catGroupStd') : 'Standard (17 + Fallback)'}</p>
-        ${INV_CATEGORIES.filter(c => !c.custom).map(c => `
-        <div class="flex items-center gap-2 rounded-xl bg-zinc-900/50 border border-white/[0.04] px-1.5 py-1">
-          <input type="color" value="${c.color}" onchange="invCatBuiltin('${invEsc(c.id)}', 'color', this.value)" class="w-7 h-7 shrink-0 rounded-lg bg-zinc-900 border border-border p-0.5" aria-label="${typeof t === 'function' ? t('lg.catColorAria') : 'Farbe'}" />
-          <input type="text" value="${invEsc(c.label)}" maxlength="32" onchange="invCatBuiltin('${invEsc(c.id)}', 'label', this.value)" class="min-w-0 flex-1 px-2 py-1 rounded-lg bg-zinc-900 border border-border text-xs text-white focus:outline-none focus:border-cyan-500" />
-          ${co2Badge(c)}
-          <span class="text-[10px] text-zinc-400 shrink-0 tabular-nums w-12 text-right">${typeof t === 'function' ? t('lg.catArtAbbr', { n: counts[c.id] || 0 }) : `${counts[c.id] || 0} Art.`}</span>
-          ${invCategoryOverrides()[c.id] ? `<button type="button" onclick="invCatBuiltin('${invEsc(c.id)}', 'reset')" class="text-[10px] text-sky-300 underline px-1 shrink-0">${typeof t === 'function' ? t('lg.catGroupStd') : 'Reset'}</button>` : ''}
-        </div>`).join('')}
-        <p class="text-[10px] uppercase tracking-wide text-zinc-500 pt-2">${typeof t === 'function' ? t('lg.catGroupCustom') : 'Eigene'}</p>
-        ${rows}
-      </div>
-      <div class="flex items-center gap-2 pt-1 border-t border-border">
-        <input id="invCatNewColor" type="color" value="${INV_CAT_COLORS[custom.length % INV_CAT_COLORS.length]}" class="w-8 h-8 shrink-0 rounded-lg bg-zinc-900 border border-border p-0.5 mt-2" aria-label="${typeof t === 'function' ? t('lg.catColorAria') : 'Farbe'}" />
-        <input id="invCatNewName" type="text" maxlength="32" placeholder="${typeof t === 'function' ? t('lg.catNewPh') : 'Neue Kategorie'}" onkeydown="if(event.key==='Enter')invCatAdd()" class="min-w-0 flex-1 mt-2 px-2.5 py-1.5 rounded-lg bg-zinc-900 border border-border text-xs text-white focus:outline-none focus:border-cyan-500" />
-        <button type="button" onclick="invCatAdd()" class="mt-2 px-3 py-1.5 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-zinc-950 text-xs font-semibold">${typeof t === 'function' ? t('lg.btnAdd') : 'Hinzufügen'}</button>
-      </div>
+      ${tabsHtml}
+      ${bodyHtml}
     </div>`);
 }
 
