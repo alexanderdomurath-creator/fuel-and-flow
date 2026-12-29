@@ -19,13 +19,17 @@
 
   const DEFAULT_TABLES = () => ({
     fuel_sync: [],
+    item_categories: [],
     materials: [],
+    material_eans: [],
     user_article_settings: [],
     recipes: [],
     bom_items: [],
     material_documents: [],
     material_document_items: [],
     emission_factors: [],
+    equipment_categories: [],
+    fin_assets: [],
     fin_cost_objects: [],
     fin_accounts: [],
     carbon_ledger: [],
@@ -33,6 +37,8 @@
     receipt_splits: [],
     fin_documents: [],
     waste_ledger: [],
+    medication_logs: [],
+    habit_inventory_audit: [],
     daily_health_metrics: [],
     timeline_visits: []
   });

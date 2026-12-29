@@ -345,16 +345,21 @@ function saEnsureCategoriesLoaded(rerender = false) {
       if (Array.isArray(rows) && rows.length) {
         saEnsureCategories();
         const byKey = new Map();
-        // Remote-Kategorien übernehmen (inkl. UUIDs & Aktiv-Status)
+        // Remote-Kategorien übernehmen (Ebene 1 Global + Ebene 2 User; User-Eintrag gewinnt bei gleichem Namen)
         rows.forEach((r, idx) => {
           const name = String(r && r.name || '').trim();
           if (!name) return;
-          byKey.set(name.toLowerCase(), {
+          const key = name.toLowerCase();
+          const isGlobal = r.is_global === true;
+          const existing = byKey.get(key);
+          if (existing && !existing.isGlobal && isGlobal) return;
+          byKey.set(key, {
             id: String(r.id),
             name,
             slug: String(r.slug || saSlugifyCategory(name)),
             sortOrder: Number.isFinite(Number(r.sort_order)) ? Number(r.sort_order) : (idx + 1) * 10,
             isActive: r.is_active !== false,
+            isGlobal,
             createdAt: r.created_at || '',
             updatedAt: r.created_at || ''
           });
@@ -420,6 +425,7 @@ function saRenameCategory(id, rawNewName) {
   saEnsureCategories();
   const cat = saFindCategoryById(id);
   if (!cat) return { ok: false, error: typeof t === 'function' ? t('sa.catNotFound') : 'Kategorie nicht gefunden.' };
+  if (cat.isGlobal === true) return { ok: false, error: 'Globale Standardkategorien können nicht umbenannt werden.' };
   const nextName = String(rawNewName || '').trim();
   if (!nextName) return { ok: false, error: typeof t === 'function' ? t('sa.catNameRequired') : 'Bitte einen Kategorienamen eingeben.' };
   if (saCategoryExists(nextName, cat.id)) return { ok: false, error: `Kategorie „${nextName}“ existiert bereits.` };
@@ -451,6 +457,7 @@ function saToggleCategoryActive(id) {
   saEnsureCategories();
   const cat = saFindCategoryById(id);
   if (!cat) return { ok: false, error: typeof t === 'function' ? t('sa.catNotFound') : 'Kategorie nicht gefunden.' };
+  if (cat.isGlobal === true) return { ok: false, error: 'Globale Standardkategorien können nicht deaktiviert werden.' };
   cat.isActive = cat.isActive === false;
   cat.updatedAt = new Date().toISOString();
   if (typeof saveState === 'function') saveState();
@@ -464,6 +471,7 @@ function saDeleteCategory(id) {
   saEnsureCategories();
   const cat = saFindCategoryById(id);
   if (!cat) return { ok: false, error: typeof t === 'function' ? t('sa.catNotFound') : 'Kategorie nicht gefunden.' };
+  if (cat.isGlobal === true) return { ok: false, error: 'Globale Standardkategorien können nicht gelöscht werden.' };
   const used = saCategoryUsageCount(cat.name);
   if (used > 0) return { ok: false, error: typeof t === 'function' ? t('sa.catInUse', { name: cat.name, used }) : `„${cat.name}“ wird von ${used} Asset${used === 1 ? '' : 's'} genutzt – bitte stattdessen deaktivieren.` };
   state.equipmentCategories = state.equipmentCategories.filter(c => String(c.id) !== String(cat.id));

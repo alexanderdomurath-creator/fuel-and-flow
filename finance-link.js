@@ -1918,15 +1918,19 @@ async function flFetchEquipmentTco() {
 
 async function flFetchEquipmentCategories() {
   if (!flSession()) return [];
-  const data = await flRest('equipment_categories?select=id,name,slug,sort_order,is_active,created_at&order=sort_order.asc,name.asc', { method: 'GET' });
+  const data = await flRest('equipment_categories?select=id,name,slug,sort_order,is_active,is_global,created_at&order=sort_order.asc,name.asc', { method: 'GET' });
   return Array.isArray(data) ? data : [];
 }
 
 async function flUpsertEquipmentCategory(cat) {
   if (!flSession() || !cat || !cat.name) return null;
+  if (cat.isGlobal === true || cat.is_global === true) return null;
   const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(cat.id || ''));
+  const uid = (typeof flSession === 'function' && flSession() && flSession().user && flSession().user.id) || null;
   const payload = {
     ...(isUuid ? { id: String(cat.id) } : {}),
+    ...(uid ? { user_id: String(uid) } : {}),
+    is_global: false,
     name: String(cat.name).trim(),
     slug: String(cat.slug || cat.name.trim().toLowerCase()).trim(),
     sort_order: Number.isFinite(Number(cat.sortOrder)) ? Number(cat.sortOrder) : 0,
@@ -1943,7 +1947,7 @@ async function flUpsertEquipmentCategory(cat) {
 async function flDeleteEquipmentCategory(id) {
   const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(id || ''));
   if (!flSession() || !isUuid) return false;
-  await flRest(`equipment_categories?id=eq.${encodeURIComponent(String(id))}`, {
+  await flRest(`equipment_categories?id=eq.${encodeURIComponent(String(id))}&is_global=eq.false`, {
     method: 'DELETE',
     prefer: 'return=minimal'
   });
