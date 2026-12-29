@@ -46,6 +46,13 @@ create unique index if not exists materials_barcode_unique_idx on public.materia
 create or replace function public.set_materials_updated_at() returns trigger language plpgsql as $ begin new.updated_at = now(); return new; end; $;
 drop trigger if exists trg_materials_updated_at on public.materials;
 create trigger trg_materials_updated_at before update on public.materials for each row execute function public.set_materials_updated_at();
+-- Optionale Kategorie- & CO2e-Referenzfelder (idempotent, nullable)
+alter table public.materials add column if not exists category text;
+alter table public.materials add column if not exists co2_kg_per_unit numeric;
+alter table public.materials add column if not exists co2_unit text;
+alter table public.materials add column if not exists co2_source text;
+alter table public.materials add column if not exists co2_year integer;
+alter table public.materials add column if not exists co2_override boolean not null default false;
 -- Optionale Hausapotheken-/Medikamenten-Felder (idempotent, nullable)
 alter table public.materials add column if not exists storage_type text;
 alter table public.materials add column if not exists storage_location text;
@@ -173,11 +180,26 @@ function matMirrorBuildRows() {
     const phMin = mirrorNum(m.min_stock ?? (inv && inv.min_stock));
     const phDose = mirrorNum(m.default_dose ?? (inv && inv.default_dose));
     const phUrl = m.leaflet_url || (inv && inv.leaflet_url) || null;
+    const catId = m.materialType === 'RECIPE'
+      ? 'Rezepte / Gerichte'
+      : (m.category && m.category !== 'Vorrat' && m.category !== 'Sonstiges'
+        ? m.category
+        : (typeof invItemCategory === 'function' ? invItemCategory(inv || m) : (m.category || null)));
+    const co2Ref = (m.materialType === 'RECIPE')
+      ? { val: null, unit: 'kg', source: 'Berechnet aus Zutaten (Stückliste)', year: 2026 }
+      : (typeof co2LookupRefFactor === 'function'
+        ? co2LookupRefFactor(m.name, catId, { co2Override: m.co2Override, co2KgPerUnit: m.co2KgPerUnit, co2Unit: m.co2Unit, co2Source: m.co2Source, co2Year: m.co2Year, nonFood: m.nonFood || (inv && inv.nonFood) })
+        : null);
     rows.materials.push({
       id: m.id,
       ...(Number.isInteger(Number(m.articleNo)) && Number(m.articleNo) > 0 ? { article_no: Number(m.articleNo) } : {}),
       key: m.key || null, name: m.name, material_type: m.materialType === 'RECIPE' ? 'RECIPE' : 'RAW',
       base_unit: m.baseUnit || 'g', yield_quantity: mirrorNum(m.yieldQuantity) || 100,
+      ...(catId ? { category: String(catId) } : {}),
+      ...(co2Ref && co2Ref.val !== null && co2Ref.val !== undefined ? { co2_kg_per_unit: mirrorNum(co2Ref.val), co2_unit: String(co2Ref.unit || 'kg') } : {}),
+      ...(co2Ref && co2Ref.source ? { co2_source: String(co2Ref.source) } : {}),
+      ...(co2Ref && co2Ref.year ? { co2_year: Number(co2Ref.year) } : {}),
+      ...(m.co2Override === true ? { co2_override: true } : {}),
       kcal_per_yield: mirrorNum(x.kcal), protein_per_yield: mirrorNum(x.protein), carbs_per_yield: mirrorNum(x.carbs), fat_per_yield: mirrorNum(x.fat),
       moving_avg_price: mirrorNum(m.movingAvgPrice), stock_quantity: mirrorNum(m.stockQuantity),
       ...(Number(m.unit_weight_g) > 0 ? { unit_weight_g: mirrorNum(m.unit_weight_g) } : {}),

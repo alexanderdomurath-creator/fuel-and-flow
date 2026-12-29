@@ -126,12 +126,65 @@ function co2NormalizeQtyUnit(qty, rawUnit, fallback = 'kg', isFuel = false) {
 }
 
 const CO2_ACTIVITY_IDS = Object.keys(CO2_ACTIVITIES);
-// Reine Richtwerte für die lokale Verbrauchs-/Rezept-Auswertung (offline/abgemeldet); Buchungen ins Ledger nutzen ausschließlich Supabase emission_factors.
+// Validierte CO₂e-Referenzwerte für die lokale Verbrauchs-/Rezept-Auswertung (offline/abgemeldet).
+// Primärquelle: ifeu (Reinhardt, Gärtner & Wagner, 2020) – Deutschland; ergänzt durch Poore & Nemecek (2018) / OWID & Agribalyse / CONCITO.
+// Buchungen ins Stash-Ledger nutzen weiterhin ausschließlich Supabase emission_factors.
 const CO2_REPORT_FALLBACK = {
-  food_beef: 13.3, food_meat_other: 4.5, food_dairy: 1.9, food_plant_alt: 1.8,
-  food_convenience: 2.2, food_grains: 1.0, food_veg: 0.7, food_drinks: 0.5,
+  food_beef: 13.6, food_meat_other: 4.5, food_dairy: 2.2, food_plant_alt: 1.2,
+  food_convenience: 2.2, food_grains: 0.9, food_veg: 0.4, food_drinks: 0.4,
   car_petrol: 2.37, car_diesel: 2.65
 };
+
+// Artikel-spezifische Ausreißer-Referenzwerte (kg CO₂e / kg bzw. l), werden nur genutzt wenn kein manuelles co2Override gesetzt ist.
+const CO2_ITEM_REF_OVERRIDES = [
+  { re: /\b(kaffee\w*|espresso\w*|cappuccino|arabica|robusta)\b/, kg: 5.6, unit: 'kg', source: 'ifeu (Reinhardt et al., 2020)', year: 2020, note: 'Importware geröstet; global OWID/P&N 2018 = 28,5 kg' },
+  { re: /\bavocado\w*\b/, kg: 0.6, unit: 'kg', source: 'ifeu (Reinhardt et al., 2020)', year: 2020, note: 'Durchschnitt; Peru-Import ca. 0,8 kg' },
+  { re: /\b(dunkle\s*schokolade|zartbitter\w*)\b/, kg: 10.5, unit: 'kg', source: 'Agribalyse / Poore & Nemecek (2018) – angepasst', year: 2018, note: 'Hoher Kakaoanteil; OWID global bis 46,7 kg' },
+  { re: /\b(schokolade|vollmilchschokolade|twix|snickers|nutella|schokocreme|schokosauce)\b/, kg: 4.1, unit: 'kg', source: 'ifeu (Reinhardt et al., 2020)', year: 2020, note: 'Vollmilchschokolade ca. 35 % Kakao' },
+  { re: /\b(lachs|salm[oó]n)\b/, kg: 6.3, unit: 'kg', source: 'ifeu (Reinhardt et al., 2020)', year: 2020 },
+  { re: /\b(gambas|garnele\w*|shrimp|scampi)\b/, kg: 12.0, unit: 'kg', source: 'Poore & Nemecek (2018) / OWID', year: 2018 },
+  { re: /\b(rind\w*|beef|steak|rinderhack|entrec[oô]te|roastbeef)\b/, kg: 13.6, unit: 'kg', source: 'ifeu (Reinhardt et al., 2020)', year: 2020, note: 'Konventionell DE' },
+  { re: /\b(schwein\w*|schnitzel|kotelett|speck|bacon|schinken|salami|bratwurst)\b/, kg: 4.1, unit: 'kg', source: 'ifeu (Reinhardt et al., 2020)', year: 2020 },
+  { re: /\b(hähnchen|haehnchen|huhn|chicken|pute\w*|truthahn|geflügel)\b/, kg: 3.2, unit: 'kg', source: 'ifeu (Reinhardt et al., 2020)', year: 2020 },
+  { re: /\b(k[äa]se|gouda|cheddar|parmesan|emmental\w*|feta|mozzarella|camembert|halloumi)\b/, kg: 5.7, unit: 'kg', source: 'ifeu (Reinhardt et al., 2020)', year: 2020, note: 'Schnitt-/Hartkäse' },
+  { re: /\b(butter|ghee)\b/, kg: 9.0, unit: 'kg', source: 'ifeu (Reinhardt et al., 2020)', year: 2020 },
+  { re: /\b(eis|eier|freilandeier|bio-eier)\b/, kg: 1.8, unit: 'kg', source: 'ifeu (Reinhardt et al., 2020)', year: 2020, skipRe: /\b(eiscreme|speiseeis|eistee|eiswürfel)\b/ },
+  { re: /\b(reis|basmati|jasminreis|risotto)\b/, kg: 3.1, unit: 'kg', source: 'ifeu (Reinhardt et al., 2020)', year: 2020, skipRe: /\b(reiswaffel\w*|reisdrink)\b/ },
+  { re: /\b(haferdrink|hafermilch|oatly)\b/, kg: 0.3, unit: 'l', source: 'ifeu (Reinhardt et al., 2020)', year: 2020 },
+  { re: /\b(sojadrink|sojamilch|sojajoghurt|alpro\s*soja)\b/, kg: 0.98, unit: 'l', source: 'Poore & Nemecek (2018) / OWID', year: 2018 },
+  { re: /\b(tofu|räuchertofu|my\s*veggie\s*tofu)\b/, kg: 1.0, unit: 'kg', source: 'ifeu (Reinhardt et al., 2020)', year: 2020 },
+  { re: /\b(defined\s*meat|redefined\s*meat|plant[\s-]*based|vegan\w*\s*(schnetzel|burger|chicken|cevapcici|hack)|vegetarisch\w*\s*(cevapcici|burger|schnetzel)|beyond|impossible|garden\s*gourmet|like\s*(meat|chicken))\b/, kg: 2.0, unit: 'kg', source: 'Agribalyse / CONCITO Big Climate Database', year: 2023 },
+  { re: /\b(becel|margarine)\b/, kg: 1.4, unit: 'kg', source: 'ifeu (Reinhardt et al., 2020)', year: 2020 },
+  { re: /\b(oliven[öo]l|olive\s*oil)\b/, kg: 3.0, unit: 'l', source: 'Agribalyse / CONCITO', year: 2023 },
+  { re: /\b(pommes|fries|fritten)\b/, kg: 0.75, unit: 'kg', source: 'Agribalyse / CONCITO', year: 2023 },
+  { re: /\b(pizza\s*margherita)\b/, kg: 1.7, unit: 'kg', source: 'Agribalyse (ADEME/INRAE)', year: 2023 },
+  { re: /\b(pizza)\b/, kg: 3.2, unit: 'kg', source: 'Agribalyse (ADEME/INRAE)', year: 2023, skipRe: /\bpizzateig\b/ },
+  { re: /\b(bier|pils|weizenbier|radler|helles|k[öo]lsch)\b/, kg: 0.5, unit: 'l', source: 'ifeu (Reinhardt et al., 2020)', year: 2020 },
+  { re: /\b(wein|rotwein|weißwein|weisswein|ros[eé]|sekt|prosecco|aperol\s*spritz)\b/, kg: 1.3, unit: 'l', source: 'ifeu (2020) / Agribalyse', year: 2020 },
+  { re: /\b(mineralwasser|sprudel|wasser)\b/, kg: 0.15, unit: 'l', source: 'ifeu (Reinhardt et al., 2020)', year: 2020 }
+];
+
+function co2LookupRefFactor(name, category, opts = {}) {
+  if (opts && opts.co2Override && opts.co2KgPerUnit !== null && opts.co2KgPerUnit !== undefined && Number.isFinite(Number(opts.co2KgPerUnit))) {
+    return { val: Number(opts.co2KgPerUnit), unit: opts.co2Unit || 'kg', source: opts.co2Source || 'Manueller Override', year: opts.co2Year || null, isOverride: true };
+  }
+  const cat = String(category || '');
+  if (cat === 'Haushalt & Hygiene' || opts.nonFood) {
+    return { val: 0, unit: 'kg', source: 'Non-Food (getrennt vom Lebensmittel-CO₂)', year: 2026, isNonFood: true };
+  }
+  const low = String(name || '').toLowerCase();
+  for (const r of CO2_ITEM_REF_OVERRIDES) {
+    if (r.skipRe && r.skipRe.test(low)) continue;
+    if (r.re.test(low)) return { val: r.kg, unit: r.unit || 'kg', source: r.source, year: r.year || null, isItemRef: true };
+  }
+  if (typeof invCategoryCo2Info === 'function' && cat) {
+    const info = invCategoryCo2Info(cat);
+    if (info && info.kg !== null && info.kg !== undefined && Number.isFinite(info.kg)) {
+      return { val: info.kg, unit: info.unit || 'kg', source: info.source || 'Kategorie-Standard', year: info.year || null, isCategoryRef: true };
+    }
+  }
+  return null;
+}
 
 function co2ReportFactorVal(actId, dateStr) {
   const f = co2FindFactor(actId, dateStr);
@@ -146,9 +199,11 @@ function co2UnitDivisor(unit) {
   return 1;
 }
 
-function co2EstimateGrams(name, category, unit, grams, dateStr, unitSize = 0) {
+function co2EstimateGrams(name, category, unit, grams, dateStr, unitSize = 0, opts = {}) {
+  if (category === 'Haushalt & Hygiene' || (opts && opts.nonFood)) {
+    return { activityType: '', kg: 0, fromDb: false, source: 'Non-Food (getrennt)', factorKg: 0 };
+  }
   const actId = co2ClassifyItem({ name, category, unit, consumptionType: 'STOCK' });
-  if (!actId || !CO2_ACTIVITIES[actId] || CO2_ACTIVITIES[actId].isFuel) return null;
   let g = Math.abs(Number(grams) || 0);
   if (g <= 0) return null;
   const isDisc = typeof invIsDiscreteUnit === 'function' ? invIsDiscreteUnit(unit) : (unit === 'Stk' || unit === 'PIECE');
@@ -165,9 +220,30 @@ function co2EstimateGrams(name, category, unit, grams, dateStr, unitSize = 0) {
     if (!(us > 0)) return null;
     g = g * us;
   }
+  // 1. Manueller Artikel-Override oder validierte Artikel-Referenz (Ausreißer wie Kaffee, Avocado, Lachs, Tofu, Haferdrink)
+  const ref = co2LookupRefFactor(name, category, opts);
+  if (ref && (ref.isOverride || ref.isItemRef)) {
+    const qty = g / co2UnitDivisor(ref.unit);
+    return { activityType: actId || 'food_veg', kg: qty * ref.val, fromDb: false, source: ref.source, factorKg: ref.val };
+  }
+  // 2. Supabase emission_factors (falls geladen)
+  if (actId && CO2_ACTIVITIES[actId] && !CO2_ACTIVITIES[actId].isFuel) {
+    const dbF = co2FindFactor(actId, dateStr);
+    if (dbF) {
+      const fUnit = co2NormalizeUnit(dbF.unit, 'kg', false);
+      const val = co2FactorValue(dbF);
+      return { activityType: actId, kg: (g / co2UnitDivisor(fUnit)) * val, fromDb: true, source: 'Stash emission_factors', factorKg: val };
+    }
+  }
+  // 3. Validierter Kategorie-Default (ifeu / OWID / Agribalyse)
+  if (ref && ref.isCategoryRef) {
+    const qty = g / co2UnitDivisor(ref.unit);
+    return { activityType: actId || 'food_veg', kg: qty * ref.val, fromDb: false, source: ref.source, factorKg: ref.val };
+  }
+  if (!actId || !CO2_ACTIVITIES[actId] || CO2_ACTIVITIES[actId].isFuel) return null;
   const { val, unit: fUnit, fromDb } = co2ReportFactorVal(actId, dateStr);
   const qty = g / co2UnitDivisor(fUnit);
-  return { activityType: actId, kg: qty * val, fromDb };
+  return { activityType: actId, kg: qty * val, fromDb, source: 'CO2_REPORT_FALLBACK', factorKg: val };
 }
 
 const CO2_ELECTRICITY_FALLBACK = 0.38; // kg CO2e / kWh (Strommix)
@@ -563,29 +639,37 @@ function co2ClassifyItem(it, store = '') {
   if (tag && tag !== 'FOOD_STOCK' && tag !== 'SUPPLEMENT_STOCK' && tag !== 'DIRECT_FOOD') return '';
 
   const cat = String(it.category || '');
-  // Pflanzliche Milch-Alternativen zuerst als Getränke erkennen
+  // Non-Food / Haushalt & Hygiene getrennt vom Lebensmittel-CO2 halten
+  if (cat === 'Haushalt & Hygiene' || cat === 'Rezepte / Gerichte') return '';
+  // Pflanzliche Alternativen (inkl. Haferdrink, Sojamilch, Tofu, Defined Meat) zuerst erkennen
+  if (cat === 'Pflanzliche Alternativen') {
+    return /\b(haferdrink|hafermilch|sojadrink|sojamilch|mandeldrink|mandelmilch|kokosdrink|reisdrink|erbsendrink)\b/i.test(txt)
+      ? 'food_drinks'
+      : 'food_plant_alt';
+  }
+  // Pflanzliche Milch-Alternativen als Getränke erkennen
   if (/\b(haferdrink|hafermilch|sojadrink|sojamilch|mandeldrink|mandelmilch|kokosdrink|reisdrink|erbsendrink)\b/i.test(txt)) return 'food_drinks';
   // Pflanzliche Fleisch-/Käse-Alternativen zwingend VOR Fleisch/Geflügel/Burger erkennen
-  if (/\b(tofu|tempeh|seitan|vegan\w*|veggie|fleischersatz|plant[\s-]*based|pflanzlich\w*|meatless|beyond|impossible|garden\s*gourmet|like\s*(?:meat|chicken|gyros|döner)|vegetarisch\w*)\b/i.test(txt)) {
+  if (/\b(tofu|tempeh|seitan|vegan\w*|veggie|fleischersatz|plant[\s-]*based|pflanzlich\w*|meatless|beyond|impossible|defined\s*meat|redefined\s*meat|garden\s*gourmet|like\s*(?:meat|chicken|gyros|döner)|vegetarisch\w*|becel)\b/i.test(txt)) {
     return 'food_plant_alt';
   }
 
   if (/\b(rind\w*|beef|steak|entrecôte|entrecote|roastbeef|rinderhack|kalb\w*|lamm\w*|whopper|big\s*mac|cheeseburger|hamburger)\b/i.test(txt)) {
     return 'food_beef';
   }
-  if (cat === 'Fleisch & Fisch' || /\b(hackfleisch|wurst|salami|schinken|speck|bacon|fleisch|hähnchen|haehnchen|huhn|chicken|nuggets|pute\w*|truthahn|schwein\w*|schnitzel|kotelett|lachs|thunfisch|fisch|garnele\w*|forelle|kabeljau|hering|matjes|bratwurst|currywurst)\b/i.test(txt)) {
+  if (cat === 'Fleisch & Fisch' || /\b(hackfleisch|wurst|salami|schinken|speck|bacon|fleisch|hähnchen|haehnchen|huhn|chicken|nuggets|pute\w*|truthahn|schwein\w*|schnitzel|kotelett|lachs|thunfisch|fisch|garnele\w*|gambas|forelle|kabeljau|hering|matjes|bratwurst|currywurst)\b/i.test(txt)) {
     return 'food_meat_other';
   }
-  if (cat === 'Milchprodukte' || /\b(milch|joghurt|quark|käse|kaese|butter|sahne|skyr|mozzarella|frischkäse|frischkaese|parmesan|feta|gouda|cheddar|ei|eier|buttermilch|kefir|ayran|whey|proteinpulver)\b/i.test(txt)) {
+  if (cat === 'Milchprodukte & Eier' || cat === 'Milchprodukte' || /\b(milch|joghurt|quark|käse|kaese|butter|sahne|skyr|mozzarella|frischkäse|frischkaese|parmesan|feta|gouda|cheddar|ei|eier|buttermilch|kefir|ayran|whey|proteinpulver)\b/i.test(txt)) {
     return 'food_dairy';
   }
-  if (cat === 'Getränke' || /\b(wasser|mineralwasser|sprudel|saft|cola|coca|pepsi|fanta|sprite|limo|limonade|schorle|bier|wein|sekt|(?:röst|roest|bohnen|filter|milch|eis|instant|pulver)?kaffee\w*|caff[eèé]\w*|cappuccino\w*|latte|macchiato|americano|cold\s*brew|espresso\w*|tee|eistee|smoothie|energy|drink)\b/i.test(txt)) {
+  if (cat === 'Getränke (alkoholfrei)' || cat === 'Alkohol & Bier' || cat === 'Getränke' || /\b(wasser|mineralwasser|sprudel|saft|cola|coca|pepsi|fanta|sprite|limo|limonade|schorle|bier|radler|wein|sekt|whisky|cointreau|(?:röst|roest|bohnen|filter|milch|eis|instant|pulver)?kaffee\w*|caff[eèé]\w*|cappuccino\w*|latte|macchiato|americano|cold\s*brew|espresso\w*|tee|eistee|smoothie|energy|drink)\b/i.test(txt)) {
     return 'food_drinks';
   }
-  if (cat === 'Süßes & Snacks' || /\b(pommes|fries|fritten|kroketten|wedges|kartoffelecken|chips|nachos|pizza|tiefkühlpizza|flammkuchen|burger|wrap|döner|doener|falafel|sandwich|hot\s*dog|fertiggericht\w*|schokolade|schoko\w*|keks\w*|kuchen|torte|eis|eiscreme|gummibär\w*|bonbon\w*|riegel|proteinriegel|dip|ketchup|mayo|mayonnaise|sauce|soße)\b/i.test(txt)) {
+  if (cat === 'Außer-Haus / Fertiggerichte' || cat === 'Süßes & Snacks' || /\b(pommes|fries|fritten|kroketten|wedges|kartoffelecken|chips|nachos|pizza|tiefkühlpizza|flammkuchen|burger|wrap|döner|doener|falafel|sandwich|hot\s*dog|ramen|fertiggericht\w*|schokolade|schoko\w*|twix|keks\w*|kuchen|torte|eis|eiscreme|gummibär\w*|bonbon\w*|riegel|proteinriegel|dip|ketchup|mayo|mayonnaise|sauce|soße)\b/i.test(txt)) {
     return 'food_convenience';
   }
-  if (cat === 'Backwaren' || /\b(brot|brötchen|broetchen|toast|baguette|ciabatta|croissant|laugen\w*|brezel|mehl|haferflocken|müsli|muesli|cornflakes|nudel\w*|pasta|spaghetti|penne|reis|basmati|risotto|couscous|bulgur|quinoa|grieß|griess|kartoffel\w*|knödel|knoedel)\b/i.test(txt)) {
+  if (cat === 'Backwaren & Backzutaten' || cat === 'Backwaren' || cat === 'Backzutaten' || cat === 'Hülsenfrüchte & Trockenvorrat' || /\b(brot|brötchen|broetchen|toast|baguette|ciabatta|croissant|laugen\w*|brezel|mehl|haferflocken|müsli|muesli|cornflakes|nudel\w*|pasta|spaghetti|penne|reis|basmati|risotto|couscous|bulgur|polenta|quinoa|grieß|griess|kartoffel\w*|knödel|knoedel)\b/i.test(txt)) {
     return 'food_grains';
   }
   return 'food_veg';

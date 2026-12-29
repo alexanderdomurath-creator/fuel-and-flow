@@ -262,22 +262,38 @@ function invSaveItemMaster(key) {
 }
 
 // =====================================================================
-// Lebensmittelkategorien + grafische Bestandsübersicht
-// Kategorie liegt optional am Artikel (it.category); fehlt sie, wird sie aus dem Namen abgeleitet.
-// Die Namen entsprechen den Kategorien der Kassenbon-Auswertung (Gemini).
+// Lebensmittelkategorien + grafische Bestandsübersicht + validierte CO₂e-Referenzwerte
+// Quelle Primär: ifeu (Reinhardt, Gärtner & Wagner, 2020) – Ökologische Fußabdrücke von Lebensmitteln in Deutschland
+// Ergänzung: Poore & Nemecek (2018) / OWID, Agribalyse (ADEME/INRAE), CONCITO Big Climate Database
+// Kategorie liegt optional am Artikel (it.category / m.category); fehlt sie, wird sie aus materialType/Name abgeleitet.
 // =====================================================================
+const INV_LEGACY_CATEGORY_MAP = {
+  'Milchprodukte': 'Milchprodukte & Eier',
+  'Getränke': 'Getränke (alkoholfrei)',
+  'Backwaren': 'Backwaren & Backzutaten',
+  'Backzutaten': 'Backwaren & Backzutaten',
+  'Vorrat': '' // wird gezielt in die neuen Feinkategorien neu aufgelöst
+};
+
 const INV_CATEGORIES = [
-  { id: 'Obst & Gemüse', color: '#34C786', icon: 'leaf', words: ['apfel', 'äpfel', 'birne', 'banane', 'obst', 'gemüse', 'salat', 'tomate', 'gurke', 'zitrone', 'orange', 'paprika', 'kartoffel', 'zwiebel', 'karotte', 'möhre', 'spinat', 'brokkoli', 'beere', 'jalape', 'knoblauch', 'pilz', 'avocado', 'lauch', 'kohl', 'zucchini', 'mango', 'traube', 'kräuter', 'petersilie', 'ingwer', 'koriander', 'basilikum', 'manzana', 'pera ', 'plátano', 'platano', 'fruta', 'verdura', 'ensalada', 'pepino', 'limón', 'limon', 'naranja', 'pimiento', 'patata', 'cebolla', 'zanahoria', 'espinaca', 'brócoli', 'brocoli', 'fresa', 'arándano', 'arandano', 'ajo ', 'champiñón', 'champinon', 'seta', 'aguacate', 'puerro', 'col ', 'calabacín', 'calabacin', 'uva', 'perejil', 'jengibre', 'cilantro', 'albahaca', 'lechuga', 'melón', 'sandía', 'sandia', 'hierbas'] },
-  { id: 'Milchprodukte', color: '#e2e8f0', icon: 'milk', words: ['milch', 'joghurt', 'quark', 'käse', 'kaese', 'butter', 'sahne', 'skyr', 'mozzarella', 'margarine', 'becel', 'frischkäse', 'ei ', 'eier', 'parmesan', 'leche', 'yogur', 'queso', 'mantequilla', 'nata ', 'requesón', 'requeson', 'huevo', 'kéfir', 'kefir'] },
-  { id: 'Fleisch & Fisch', color: '#D95C5C', icon: 'meat', words: ['fleisch', 'hähnchen', 'huhn', 'hack', 'wurst', 'schinken', 'salami', 'speck', 'rind', 'schwein', 'pute', 'steak', 'fisch', 'lachs', 'thunfisch', 'garnele', 'forelle', 'hering', 'tofu', 'tempeh', 'seitan', 'pescado', 'salmón', 'salmon', 'atún', 'atun', 'gamba', 'merluza', 'bacalao', 'sardina', 'trucha', 'mejillón', 'mejillon', 'carne', 'pollo', 'pavo', 'jamón', 'jamon', 'salchicha', 'chorizo', 'ternera', 'cerdo', 'cordero', 'panceta', 'bacon', 'pechuga', 'lomo', 'filete', 'hamburguesa'] },
-  { id: 'Backwaren', color: '#22d3ee', icon: 'bread', words: ['brot', 'brötchen', 'toast', 'wrap', 'croissant', 'bagel', 'baguette', 'pan ', 'tostada', 'bollo', 'bocadillo', 'napolitana', 'barra de pan'] },
-  { id: 'Getränke', color: '#94a3b8', icon: 'cup', words: ['wasser', 'saft', 'cola', 'bier', 'wein', 'tee', 'kaffee', 'getränk', 'limo', 'schorle', 'drink', 'proteinshake', 'agua ', 'zumo', 'cerveza', 'vino', 'té ', 'café', 'refresco', 'bebida', 'limonada', 'batido', 'infusi'] },
-  { id: 'Tiefkühl', color: '#cbd5e1', icon: 'snow', words: ['tiefkühl', 'tk ', 'eis ', 'eiscreme', 'pizza', 'pommes', 'congelado', 'helado'] },
-  { id: 'Vorrat', color: '#38bdf8', icon: 'jar', words: ['mehl', 'nudel', 'pasta', 'reis', 'haferflock', 'müsli', 'cornflakes', 'couscous', 'bulgur', 'linsen', 'bohnen', 'öl', 'essig', 'mayo', 'senf', 'sauce', 'soße', 'gewürz', 'konserve', 'honig', 'marmelade', 'ketchup', 'sirup', 'zucker', 'salz', 'brühe', 'getrocknet', 'harina', 'arroz', 'avena', 'cereales', 'cuscús', 'cuscus', 'fideos', 'macarrones', 'espagueti', 'lenteja', 'garbanzo', 'judía', 'judia', 'alubia', 'aceite', 'vinagre', 'mayonesa', 'mostaza', 'salsa', 'especia', 'conserva', 'miel', 'mermelada', 'kétchup', 'ketchup', 'sirope', 'azúcar', 'azucar', 'sal ', 'caldo', 'legumbre'] },
-  { id: 'Süßes & Snacks', color: '#38bdf8', icon: 'cookie', words: ['schoko', 'keks', 'chips', 'riegel', 'gummibär', 'kuchen', 'bonbon', 'nuss', 'nüsse', 'cracker', 'waffel', 'chocolate', 'galleta', 'barrita', 'gominola', 'tarta', 'pastel', 'caramelo', 'bombón', 'bombon', 'nuez', 'nueces', 'almendra', 'cacahuete', 'pistacho', 'anacardo', 'turrón', 'turron', 'gofre', 'patatas fritas', 'aperitivo'] },
-  { id: 'Haushalt & Hygiene', color: '#64748b', icon: 'box', words: ['seife', 'duschgel', 'shampoo', 'zahnpasta', 'zahnbürste', 'deo', 'spülmittel', 'waschmittel', 'weichspüler', 'toilettenpapier', 'küchenrolle', 'putzmittel', 'reiniger', 'handcreme', 'rasier', 'spülmaschinentabs', 'taschentücher', 'müllbeutel', 'wattepad', 'sonnencreme', 'körperlotion'] },
-  { id: 'Medikamente / Supplements', color: '#a78bfa', icon: 'pill', words: ['ibuprofen', 'paracetamol', 'aspirin', 'tablette', 'tabletten', 'kapsel', 'kapseln', 'nasenspray', 'tropfen', 'salbe', 'medikament', 'medizin', 'apotheke', 'vitamin', 'magnesium', 'zink', 'omega', 'kreatin', 'creatin', 'elektrolyt', 'pantoprazol', 'cetirizin', 'loratadin', 'diclofenac', 'bepanthen', 'hustensaft', 'halstabletten', 'schmerztabletten', 'pflaster'] },
-  { id: 'Sonstiges', color: '#94a3b8', icon: 'box', words: [] }
+  { id: 'Obst & Gemüse', color: '#10B981', icon: 'leaf', co2KgPerUnit: 0.40, co2Unit: 'kg', co2Source: 'ifeu (Reinhardt et al., 2020)', co2Year: 2020, co2Activity: 'food_veg', words: ['apfel', 'äpfel', 'birne', 'banane', 'obst', 'gemüse', 'salat', 'tomate', 'gurke', 'zitrone', 'orange', 'paprika', 'kartoffel', 'zwiebel', 'karotte', 'möhre', 'spinat', 'brokkoli', 'beere', 'knoblauch', 'pilz', 'champignon', 'avocado', 'lauch', 'kohl', 'zucchini', 'mango', 'traube', 'kräuter', 'petersilie', 'ingwer', 'koriander', 'basilikum', 'erdbeere', 'himbeere', 'heidelbeere', 'kirsche', 'pfirsich', 'ananas', 'melone', 'kiwi', 'radieschen', 'sellerie', 'kürbis', 'rote bete', 'fenchel', 'aubergine', 'schnittlauch', 'dill', 'minze', 'rucola', 'feldsalat', 'frühlingszwiebel', 'mandarine', 'clementine', 'grapefruit', 'limette', 'pflaume', 'nektarine', 'blumenkohl', 'rosenkohl', 'porree', 'kohlrabi', 'rettich', 'manzana', 'pera ', 'plátano', 'platano', 'fruta', 'verdura', 'ensalada', 'pepino', 'limón', 'limon', 'naranja', 'pimiento', 'patata', 'cebolla', 'zanahoria', 'espinaca', 'brócoli', 'brocoli', 'fresa', 'arándano', 'arandano', 'ajo ', 'champiñón', 'champinon', 'seta', 'aguacate', 'puerro', 'col ', 'calabacín', 'calabacin', 'uva', 'perejil', 'jengibre', 'cilantro', 'albahaca', 'lechuga', 'melón', 'sandía', 'sandia', 'hierbas'] },
+  { id: 'Pflanzliche Alternativen', color: '#A3E635', icon: 'leaf', co2KgPerUnit: 1.20, co2Unit: 'kg', co2Source: 'ifeu (2020) / Agribalyse / CONCITO', co2Year: 2020, co2Activity: 'food_plant_alt', words: ['tofu', 'räuchertofu', 'tempeh', 'seitan', 'sojaschnetzel', 'schnetzel', 'defined meat', 'redefined meat', 'plant-based', 'plant based', 'beyond', 'impossible', 'garden gourmet', 'like meat', 'like chicken', 'cevapcici vegan', 'vegan', 'vegetarisch', 'veggie', 'haferdrink', 'hafermilch', 'sojadrink', 'sojamilch', 'sojajoghurt', 'mandeldrink', 'mandelmilch', 'reisdrink', 'erbsendrink', 'becel', 'margarine', 'nuss-nougat-creme vegan', 'fleischersatz', 'milchersatz', 'pflanzlich', 'my veggie', 'alpro', 'oatly'] },
+  { id: 'Rezepte / Gerichte', color: '#2DD4BF', icon: 'bookOpen', co2KgPerUnit: null, co2Unit: 'kg', co2Source: 'Berechnet aus Zutaten (BOM)', co2Year: 2026, co2Activity: '', isRecipeCategory: true, words: [] },
+  { id: 'Konserven & Eingelegtes', color: '#65A30D', icon: 'jar', co2KgPerUnit: 0.90, co2Unit: 'kg', co2Source: 'ifeu (2020) / Agribalyse', co2Year: 2020, co2Activity: 'food_veg', words: ['gedrückte tomaten', 'gehackte tomaten', 'getrocknete tomaten', 'dosentomaten', 'gewürzgurke', 'gewürzgurken', 'essiggurke', 'olive', 'oliven', 'jalape', 'kaper', 'kapern', 'kokosmilch', 'kokoscreme', 'silberzwiebel', 'silberzwiebeln', 'konserve', 'dose', 'mais dose', 'erbsen dose', 'eingelegt', 'conserva', 'aceituna', 'pepinillo'] },
+  { id: 'Tiefkühl', color: '#38BDF8', icon: 'snow', co2KgPerUnit: 0.80, co2Unit: 'kg', co2Source: 'Agribalyse / CONCITO (TK-Gemüse/Pommes)', co2Year: 2023, co2Activity: 'food_veg', words: ['tiefkühl', 'tk ', 'tk-', 'gefroren', 'tiefgekühlt', 'beerenmix', 'spinat tk', 'pommes tk', 'congelado', 'frozen'] },
+  { id: 'Getränke (alkoholfrei)', color: '#0EA5E9', icon: 'cup', co2KgPerUnit: 0.40, co2Unit: 'l', co2Source: 'ifeu (Reinhardt et al., 2020)', co2Year: 2020, co2Activity: 'food_drinks', words: ['wasser', 'mineralwasser', 'sprudel', 'saft', 'orangensaft', 'apfelsaft', 'cola', 'coca', 'pepsi', 'fanta', 'sprite', 'schorle', 'apfelschorle', 'limo', 'limonade', 'eistee', 'tee', 'grüntee', 'kaffee', 'kaffeebohnen', 'espresso', 'energy', 'kombucha', 'smoothie', 'getränk', 'kakao', 'trinkschokolade', 'agua ', 'zumo', 'té ', 'café', 'refresco', 'bebida', 'limonada', 'infusi'] },
+  { id: 'Alkohol & Bier', color: '#6366F1', icon: 'cup', co2KgPerUnit: 0.80, co2Unit: 'l', co2Source: 'ifeu (2020) / Agribalyse / CONCITO', co2Year: 2020, co2Activity: 'food_drinks', words: ['bier', 'pils', 'weizenbier', 'helles', 'kölsch', 'altbier', 'alkoholfrei', '0,0', 'radler', 'wein', 'rotwein', 'weißwein', 'rosé', 'sekt', 'prosecco', 'champagner', 'whisky', 'whiskey', 'cointreau', 'likör', 'gin', 'wodka', 'vodka', 'rum', 'tequila', 'schnaps', 'cognac', 'brandy', 'spritz', 'cerveza', 'vino'] },
+  { id: 'Milchprodukte & Eier', color: '#F1F5F9', icon: 'milk', co2KgPerUnit: 2.20, co2Unit: 'kg', co2Source: 'ifeu (Reinhardt et al., 2020)', co2Year: 2020, co2Activity: 'food_dairy', words: ['milch', 'kuhmilch', 'joghurt', 'quark', 'käse', 'kaese', 'butter', 'sahne', 'skyr', 'mozzarella', 'frischkäse', 'ei ', 'eier', 'parmesan', 'hüttenkäse', 'schmand', 'creme fraiche', 'crème fraîche', 'mascarpone', 'ricotta', 'feta', 'gouda', 'emmentaler', 'cheddar', 'camembert', 'halloumi', 'ayran', 'buttermilch', 'molke', 'kefir', 'ghee', 'schlagsahne', 'leche', 'yogur', 'queso', 'mantequilla', 'nata ', 'requesón', 'requeson', 'huevo', 'kéfir'] },
+  { id: 'Fleisch & Fisch', color: '#EF4444', icon: 'meat', co2KgPerUnit: 5.50, co2Unit: 'kg', co2Source: 'ifeu (Reinhardt et al., 2020) – Mischwert', co2Year: 2020, co2Activity: 'food_meat_other', words: ['fleisch', 'hähnchen', 'huhn', 'hack', 'hackfleisch', 'rinderhack', 'wurst', 'schinken', 'salami', 'speck', 'bacon', 'rind', 'schwein', 'pute', 'truthahn', 'steak', 'fisch', 'lachs', 'thunfisch', 'garnele', 'gambas', 'forelle', 'hering', 'matjes', 'kabeljau', 'scholle', 'makrele', 'shrimp', 'scampi', 'surimi', 'bratwurst', 'frikadelle', 'filet', 'geflügel', 'sardine', 'leberkäse', 'leberwurst', 'mettwurst', 'kassler', 'entenbrust', 'lamm', 'schnitzel', 'kotelett', 'pescado', 'salmón', 'salmon', 'atún', 'atun', 'merluza', 'bacalao', 'trucha', 'mejillón', 'mejillon', 'carne', 'pollo', 'pavo', 'jamón', 'jamon', 'salchicha', 'chorizo', 'ternera', 'cerdo', 'cordero', 'panceta', 'pechuga', 'lomo', 'filete'] },
+  { id: 'Außer-Haus / Fertiggerichte', color: '#F97316', icon: 'utensils', co2KgPerUnit: 2.20, co2Unit: 'kg', co2Source: 'Agribalyse / CONCITO (Fertiggerichte/Gastro)', co2Year: 2023, co2Activity: 'food_convenience', words: ['pizza', 'pommes', 'ramen', 'gambas al ajo', 'aperol spritz', 'coffee to go', 'to go', 'belegtes brötchen', 'belegte brötchen', 'sandwich', 'burger', 'döner', 'doener', 'kebab', 'falafel', 'sushi', 'fertiggericht', 'flammkuchen', 'currywurst', 'hot dog', 'menü', 'tacos', 'burrito', 'bocadillo', 'hamburguesa'] },
+  { id: 'Süßes & Snacks', color: '#EC4899', icon: 'cookie', co2KgPerUnit: 2.50, co2Unit: 'kg', co2Source: 'ifeu (2020) / Agribalyse', co2Year: 2020, co2Activity: 'food_convenience', words: ['schoko', 'schokolade', 'twix', 'snickers', 'mars', 'keks', 'kekse', 'chips', 'nachos', 'riegel', 'müsliriegel', 'gummibär', 'kuchen', 'bonbon', 'cracker', 'waffel', 'reiswaffel', 'reiswaffeln', 'eis', 'eiscreme', 'schokosauce', 'nutella', 'praline', 'popcorn', 'lakritz', 'marzipan', 'muffin', 'donut', 'brownie', 'snack', 'salzstange', 'brezelchen', 'chocolate', 'galleta', 'barrita', 'gominola', 'tarta', 'pastel', 'caramelo', 'bombón', 'bombon', 'turrón', 'turron', 'gofre', 'patatas fritas', 'aperitivo', 'helado'] },
+  { id: 'Hülsenfrüchte & Trockenvorrat', color: '#FACC15', icon: 'jar', co2KgPerUnit: 1.00, co2Unit: 'kg', co2Source: 'ifeu (Reinhardt et al., 2020)', co2Year: 2020, co2Activity: 'food_grains', words: ['linse', 'linsen', 'kichererbse', 'kichererbsen', 'kidney', 'kidneybohne', 'bohne', 'bohnen', 'reis', 'basmati', 'jasminreis', 'risotto', 'bulgur', 'couscous', 'pasta', 'nudel', 'nudeln', 'spaghetti', 'penne', 'tagliatelle', 'maccaroni', 'fusilli', 'polenta', 'grieß', 'griess', 'haferflocke', 'haferflocken', 'haferkleie', 'müsli', 'muesli', 'granola', 'porridge', 'cornflakes', 'quinoa', 'hirse', 'dinkelreis', 'amaranth', 'lenteja', 'garbanzo', 'judía', 'judia', 'alubia', 'arroz', 'avena', 'cereales', 'cuscús', 'cuscus', 'fideos', 'macarrones', 'espagueti', 'legumbre'] },
+  { id: 'Backwaren & Backzutaten', color: '#D97706', icon: 'bread', co2KgPerUnit: 0.75, co2Unit: 'kg', co2Source: 'ifeu (Reinhardt et al., 2020)', co2Year: 2020, co2Activity: 'food_grains', words: ['brot', 'brötchen', 'broetchen', 'franzbrötchen', 'pizzateig', 'toast', 'wrap', 'croissant', 'bagel', 'baguette', 'brezel', 'semmel', 'laugen', 'ciabatta', 'fladenbrot', 'knäcke', 'zwieback', 'tortilla', 'pita', 'brioche', 'hörnchen', 'blätterteig', 'mehl', 'vollkornmehl', 'weizenmehl', 'dinkelmehl', 'roggenmehl', 'backmalz', 'malz', 'natron', 'backpulver', 'hefe', 'trockenhefe', 'stärke', 'speisestärke', 'maisstärke', 'kartoffelstärke', 'zucker', 'rohrzucker', 'puderzucker', 'vanillezucker', 'gelatine', 'agar', 'semmelbrösel', 'paniermehl', 'backkakao', 'pan ', 'tostada', 'bollo', 'barra de pan', 'harina', 'azúcar', 'azucar', 'levadura'] },
+  { id: 'Öle, Saucen & Gewürze', color: '#F43F5E', icon: 'jar', co2KgPerUnit: 1.80, co2Unit: 'kg', co2Source: 'ifeu (2020) / Agribalyse', co2Year: 2020, co2Activity: 'food_veg', words: ['öl', 'olivenöl', 'rapsöl', 'sonnenblumenöl', 'sesamöl', 'kokosöl', 'essig', 'balsamico', 'aioli', 'ketchup', 'mayo', 'mayonnaise', 'senf', 'meerrettich', 'sojasauce', 'sojasoße', 'sriracha', 'worcester', 'currypaste', 'curry paste', 'tomatenmark', 'tomatensauce', 'tomatensoße', 'passata', 'brühe', 'gemüsebrühe', 'gewürz', 'salz', 'pfeffer', 'zitronensäure', 'paprikapulver', 'curry', 'kurkuma', 'zimt', 'kreuzkümmel', 'oregano', 'thymian', 'rosmarin', 'pesto', 'sirup', 'sauce', 'soße', 'aceite', 'vinagre', 'mayonesa', 'mostaza', 'salsa', 'especia', 'caldo', 'sal ', 'kétchup'] },
+  { id: 'Nüsse, Kerne & Aufstriche', color: '#B45309', icon: 'cookie', co2KgPerUnit: 1.90, co2Unit: 'kg', co2Source: 'ifeu (2020) / Poore & Nemecek (2018)', co2Year: 2020, co2Activity: 'food_veg', words: ['nuss', 'nüsse', 'erdnuss', 'erdnüsse', 'mandel', 'mandeln', 'walnuss', 'haselnuss', 'cashew', 'pistazie', 'pekannuss', 'macadamia', 'kern', 'kerne', 'sonnenblumenkern', 'kürbiskern', 'pinienkern', 'samen', 'leinsamen', 'chiasamen', 'sesam', 'erdnussmus', 'erdnussmark', 'erdnussbutter', 'mandelmus', 'tahini', 'pistaziencreme', 'nussmus', 'rosine', 'rosinen', 'dattel', 'datteln', 'trockenfrüchte', 'aprikose getrocknet', 'cranberry', 'studentenfutter', 'honig', 'marmelade', 'konfitüre', 'aufstrich', 'hummus', 'nuez', 'nueces', 'almendra', 'cacahuete', 'pistacho', 'anacardo', 'miel', 'mermelada'] },
+  { id: 'Medikamente / Supplements', color: '#C084FC', icon: 'pill', co2KgPerUnit: 1.50, co2Unit: 'kg', co2Source: 'Schätzwert Supplements / Pharma (getrennt)', co2Year: 2026, co2Activity: '', words: ['impact vegan protein', 'soja protein crispies', 'proteinpulver', 'whey', 'protein crispies', 'proteinshake', 'ibuprofen', 'paracetamol', 'aspirin', 'tablette', 'tabletten', 'kapsel', 'kapseln', 'nasenspray', 'tropfen', 'salbe', 'medikament', 'medizin', 'apotheke', 'vitamin', 'magnesium', 'zink', 'omega', 'kreatin', 'creatin', 'elektrolyt', 'pantoprazol', 'cetirizin', 'loratadin', 'diclofenac', 'bepanthen', 'hustensaft', 'halstabletten', 'schmerztabletten', 'pflaster'] },
+  { id: 'Haushalt & Hygiene', color: '#94A3B8', icon: 'box', co2KgPerUnit: 0, co2Unit: 'kg', co2Source: 'Non-Food (getrennt vom Lebensmittel-CO₂)', co2Year: 2026, co2Activity: '', isNonFood: true, words: ['backpapier', 'seife', 'duschgel', 'shampoo', 'zahnpasta', 'zahnbürste', 'deo', 'spülmittel', 'waschmittel', 'weichspüler', 'toilettenpapier', 'küchenrolle', 'putzmittel', 'reiniger', 'handcreme', 'rasier', 'spülmaschinentabs', 'taschentücher', 'müllbeutel', 'wattepad', 'sonnencreme', 'körperlotion', 'schwamm', 'lappen', 'alufolie', 'frischhaltefolie', 'zahnseide'] },
+  { id: 'Sonstiges', color: '#475569', icon: 'box', co2KgPerUnit: null, co2Unit: 'kg', co2Source: 'Fallback (nicht zugeordnet)', co2Year: 2026, co2Activity: '', words: [] }
 ];
 // Eigene Kategorien: state.settings.invCategories = [{ id, color }] (id = Anzeigename). Sie werden vor „Sonstiges“
 // in INV_CATEGORIES eingehängt (Sonstiges bleibt der Rückfall = letzter Eintrag). Die KI-Bonauswertung kennt nur die festen.
@@ -306,7 +322,7 @@ function invSyncCategories() {
   INV_CATEGORIES.push(...INV_BUILTIN_CATEGORIES.slice(0, -1).map(withOv));
   custom.forEach(c => {
     if (INV_CATEGORIES.some(x => x.id === c.id) || c.id === last.id) return;
-    INV_CATEGORIES.push({ id: c.id, label: c.id, color: /^#[0-9a-f]{6}$/i.test(c.color) ? c.color : '#94a3b8', icon: 'box', words: [], custom: true });
+    INV_CATEGORIES.push({ id: c.id, label: c.id, color: /^#[0-9a-f]{6}$/i.test(c.color) ? c.color : '#94a3b8', icon: 'box', co2KgPerUnit: null, co2Unit: 'kg', co2Source: 'Eigene Kategorie', co2Year: 2026, co2Activity: '', words: [], custom: true });
   });
   INV_CATEGORIES.push(last);
 }
@@ -316,32 +332,59 @@ let invOverviewOpen = false;     // Kategorie-Übersicht eingeklappt für schnel
 
 function invCategoryById(id) {
   invSyncCategories();
-  return INV_CATEGORIES.find(c => c.id === id) || INV_CATEGORIES[INV_CATEGORIES.length - 1];
+  const mapped = INV_LEGACY_CATEGORY_MAP[id];
+  const lookup = mapped ? mapped : id;
+  return INV_CATEGORIES.find(c => c.id === lookup) || INV_CATEGORIES[INV_CATEGORIES.length - 1];
 }
 
-// Zusätzliche Suchwörter (an die Standardkategorien angehängt)
-const INV_CAT_EXTRA = {
-  'Obst & Gemüse': ['erdbeere', 'himbeere', 'heidelbeere', 'kirsche', 'pfirsich', 'ananas', 'melone', 'kiwi', 'radieschen', 'sellerie', 'kürbis', 'rote bete', 'fenchel', 'aubergine', 'schnittlauch', 'dill', 'minze', 'rucola', 'feldsalat', 'frühlingszwiebel', 'mandarine', 'clementine', 'grapefruit', 'limette', 'pflaume', 'nektarine', 'blumenkohl', 'rosenkohl', 'erbsen', 'mais', 'ingwer'],
-  'Milchprodukte': ['hüttenkäse', 'schmand', 'creme fraiche', 'crème fraîche', 'mascarpone', 'ricotta', 'feta', 'gouda', 'emmentaler', 'camembert', 'halloumi', 'ayran', 'buttermilch', 'molke', 'pudding'],
-  'Fleisch & Fisch': ['leberkäse', 'leberwurst', 'mettwurst', 'kassler', 'entenbrust', 'lamm', 'kabeljau', 'scholle', 'makrele', 'shrimp', 'scampi', 'surimi', 'bratwurst', 'frikadelle', 'filet', 'geflügel', 'sardine'],
-  'Backwaren': ['brezel', 'semmel', 'laugen', 'ciabatta', 'fladenbrot', 'knäcke', 'zwieback', 'tortilla', 'pita', 'brioche', 'hörnchen', 'brotchips'],
-  'Getränke': ['sprudel', 'mineral', 'energy', 'kombucha', 'eistee', 'hafermilchdrink', 'smoothie'],
-  'Vorrat': ['erdnussbutter', 'nussmus', 'mandelmus', 'tomatenmark', 'passata', 'kokosmilch', 'kichererbse', 'tahini', 'backpulver', 'speisestärke', 'semmelbrösel', 'granola', 'porridge', 'quinoa', 'polenta', 'grieß', 'pesto', 'olive', 'aufstrich', 'trockenfrüchte', 'rosine', 'dattel', 'protein', 'whey', 'kreatin', 'haferkleie', 'leinsamen', 'chiasamen', 'sojasauce', 'curry', 'paprikapulver', 'zimt'],
-  'Süßes & Snacks': ['nutella', 'praline', 'popcorn', 'brezelchen', 'lakritz', 'marzipan', 'müsliriegel', 'eiweißriegel', 'proteinriegel', 'muffin', 'donut', 'brownie', 'snack', 'erdnüsse', 'erdnuss'],
-};
+function invCategoryCo2Info(id) {
+  const c = invCategoryById(id);
+  if (!c) return { kg: null, unit: 'kg', source: '', year: null, isNonFood: false, isRecipe: false };
+  return {
+    kg: (c.co2KgPerUnit === null || c.co2KgPerUnit === undefined) ? null : Number(c.co2KgPerUnit),
+    unit: c.co2Unit || 'kg',
+    source: c.co2Source || '',
+    year: c.co2Year || null,
+    isNonFood: !!c.isNonFood,
+    isRecipe: !!c.isRecipeCategory
+  };
+}
+
+// Zusätzliche Suchwörter (abwärtskompatibel für Erweiterungen)
+const INV_CAT_EXTRA = {};
 INV_BUILTIN_CATEGORIES.forEach(b => { (INV_CAT_EXTRA[b.id] || []).forEach(w => { if (!b.words.includes(w)) b.words.push(w); }); });
 
-// Eindeutige Sonderfälle, die die Wortlogik sonst falsch einordnet (Regex auf den kleingeschriebenen Namen)
+// Eindeutige Sonderfälle, die die Wortlogik sonst falsch einordnet (Reihenfolge ist entscheidend!)
 const INV_CAT_SPECIAL = [
+  // 1. Supplements / Protein-Produkte vor Pflanzliche Alternativen & Milchprodukte
+  [/impact\s*vegan\s*protein|soja\s*protein\s*crispies|proteinpulver|whey|kreatin|creatin|vitamin|magnesium|zink|omega|ibuprofen|paracetamol|aspirin|nasenspray|elektrolyt/, 'Medikamente / Supplements'],
+  // 2. Non-Food / Haushalt & Hygiene
+  [/backpapier|küchenrolle|toilettenpapier|spülmittel|waschmittel|spülmaschinentabs|handseife|duschgel|shampoo|zahnpasta|zahnbürste|putzmittel|reiniger|müllbeutel/, 'Haushalt & Hygiene'],
+  // 3. Pflanzliche Alternativen zwingend VOR Fleisch/Milch/Getränke/Süßes
+  [/tofu|räuchertofu|tempeh|seitan|defined\s*meat|redefined\s*meat|plant[\s-]*based|vegan\w*\s*(schnetzel|burger|chicken|cevapcici|hack|wurst|käse|nuss-?nougat|aufstrich|creme|joghurt|sahne|butter)|vegetarisch\w*\s*(cevapcici|burger|schnetzel|hack|wurst)|meatless|beyond|impossible|garden\s*gourmet|like\s*(meat|chicken|gyros|döner)|haferdrink|hafermilch|sojadrink|sojamilch|sojajoghurt|mandeldrink|mandelmilch|reisdrink|erbsendrink|becel|my\s*veggie|oatly|alpro/, 'Pflanzliche Alternativen'],
+  // 4. Alkohol & Bier (inkl. 0,0 / Radler / Wein / Spirituosen) – Aperol Spritz bleibt bei Außer-Haus
+  [/aperol\s*spritz|gambas\s*al\s*ajo|coffee\s*to\s*go|belegte[sr]?\s*brötchen/, 'Außer-Haus / Fertiggerichte'],
+  [/\b(bier|pils|weizenbier|radler|wein|rotwein|weißwein|rosé|sekt|prosecco|champagner|whisky|whiskey|cointreau|likör|vodka|wodka|gin|rum|tequila)\b|0[.,]0\s*%|alkoholfrei.*bier/, 'Alkohol & Bier'],
+  // 5. Tiefkühl
   [/(^|[^a-zäöüß])(tk|tiefkühl\w*|tiefgekühlt\w*|gefroren\w*|frozen|congelad\w*)([^a-zäöüß]|$)|tiefkühl/, 'Tiefkühl'],
-  [/erdnussbutter|erdnusscreme|nussmus|mandelmus|tahini|peanut butter|mantequilla de cacahuete/, 'Vorrat'],
-  [/kokosmilch|kokoscreme|tomatenmark|tomatensauce|tomatensoße|passata/, 'Vorrat'],
-  [/nutella|nuss-?nougat|schokocreme|schokoaufstrich/, 'Süßes & Snacks'],
+  // 6. Außer-Haus / Fertiggerichte
+  [/\b(pizza|pommes|ramen|döner|doener|kebab|burger|sandwich|flammkuchen|currywurst|fertiggericht)\b/, 'Außer-Haus / Fertiggerichte'],
+  // 7. Konserven & Eingelegtes (vor Obst & Gemüse, damit Tomaten/Gurken/Oliven sauber landen)
+  [/gedrückte\s*tomaten|gehackte\s*tomaten|getrocknete\s*tomaten|dosentomaten|gewürzgurke|essiggurke|silberzwiebel|kokosmilch|kokoscreme|jalape|kaper|oliven\b|konserve/, 'Konserven & Eingelegtes'],
+  // 8. Nüsse, Kerne & Aufstriche (vor Süßes & Snacks / Öle)
+  [/erdnussbutter|erdnusscreme|erdnussmus|erdnussmark|nussmus|mandelmus|tahini|pistaziencreme|studentenfutter|rosine|trockenfrüchte|peanut butter/, 'Nüsse, Kerne & Aufstriche'],
+  // 9. Öle, Saucen & Gewürze
+  [/tomatenmark|tomatensauce|tomatensoße|passata|aioli|ketchup|mayo|mayonnaise|senf|sojasauce|sojasoße|sriracha|worcester|curry\s*paste|currypaste|zitronensäure|zitronensaft|limettensaft|olivenöl|rapsöl|sonnenblumenöl|sesamöl|brühe/, 'Öle, Saucen & Gewürze'],
+  // 10. Backwaren & Backzutaten
+  [/\b(mehl|vollkornmehl|weizenmehl|dinkelmehl|roggenmehl|backmalz|natron|speisestärke|maisstärke|kartoffelstärke|backpulver|puderzucker|rohrzucker|pizzateig|franzbrötchen|blätterteig)\b/, 'Backwaren & Backzutaten'],
+  // 12. Süßes & Snacks
+  [/nutella|nuss-?nougat|schokocreme|schokoaufstrich|schokosauce|reiswaffel|twix|snickers|kartoffelchips|tortilla ?chips/, 'Süßes & Snacks'],
+  // 13. Fleisch & Fisch Sonderfälle
   [/leberk(ä|ae)se|leberwurst|fleischk(ä|ae)se/, 'Fleisch & Fisch'],
-  [/kartoffelchips|tortilla ?chips|kartoffelsnack/, 'Süßes & Snacks'],
-  [/kakao|trinkschokolade|schokomilch|proteindrink|proteinshake|eiweißshake/, 'Getränke'],
-  [/zitronensaft|limettensaft/, 'Vorrat'],
-  [/eier(nudel|teigware)|eiernudeln/, 'Vorrat'],
+  // 14. Getränke (alkoholfrei)
+  [/kaffeebohnen|ganze\s*bohnen|espresso|kakao|trinkschokolade|schokomilch|mineralwasser|apfelschorle/, 'Getränke (alkoholfrei)'],
+  // 15. Hülsenfrüchte & Trockenvorrat
+  [/eier(nudel|teigware)|eiernudeln|kichererbse|kidney-?bohne|haferflocke|polenta|bulgur|couscous|cornflakes/, 'Hülsenfrüchte & Trockenvorrat']
 ];
 
 // Zerlegt den Namen in Wörter und bewertet jedes Suchwort nach Trefferart. In deutschen Komposita steht das
@@ -361,8 +404,9 @@ function invScoreWord(tok, kw) {
   return 0;
 }
 
-function invGuessCategory(name) {
+function invGuessCategory(name, opts) {
   invSyncCategories();
+  if (opts && opts.materialType === 'RECIPE') return 'Rezepte / Gerichte';
   const low = String(name || '').toLowerCase().replace(/\([^)]*\)/g, ' ');
   for (const [re, cat] of INV_CAT_SPECIAL) {
     if (re.test(low) && INV_CATEGORIES.some(c => c.id === cat)) return cat;
@@ -370,6 +414,7 @@ function invGuessCategory(name) {
   const toks = low.split(/[^a-zäöüßáéíóúñ]+/).filter(Boolean);
   let best = 'Sonstiges', bestScore = 0;
   for (const c of INV_CATEGORIES) {
+    if (c.isRecipeCategory) continue;
     let score = 0;
     for (const w of c.words) {
       const kw = w.trim();
@@ -384,25 +429,84 @@ function invGuessCategory(name) {
 
 function invItemCategory(it) {
   invSyncCategories();
-  if (it && INV_CATEGORIES.some(c => c.id === it.category)) return it.category;
+  if (it && it.materialType === 'RECIPE') return 'Rezepte / Gerichte';
+  if (it && it.foodId && String(it.foodId).startsWith('rec-')) return 'Rezepte / Gerichte';
+  if (it && it.category) {
+    // Legacy „Vorrat“ / „Sonstiges“ gezielt neu klassifizieren, damit die Sammelbecken aufgelöst werden
+    if (it.category === 'Vorrat' || it.category === 'Sonstiges') {
+      const g = invGuessCategory(it.name);
+      if (g && g !== 'Sonstiges') return g;
+    }
+    if (INV_LEGACY_CATEGORY_MAP[it.category]) {
+      const mapped = INV_LEGACY_CATEGORY_MAP[it.category];
+      if (INV_CATEGORIES.some(c => c.id === mapped)) {
+        // Pflanzliche Alternativen auch aus altem „Milchprodukte“ oder „Getränke“ herauslösen
+        const g = invGuessCategory(it.name);
+        if (g === 'Pflanzliche Alternativen' || g === 'Alkohol & Bier') return g;
+        return mapped;
+      }
+    }
+    if (INV_CATEGORIES.some(c => c.id === it.category)) return it.category;
+  }
   if (it && typeof phIsPharmacyItem === 'function' && phIsPharmacyItem(it)) return 'Medikamente / Supplements';
   if (it && it.nonFood) return 'Haushalt & Hygiene';
   return invGuessCategory(it && it.name);
 }
 
-// ---------- Kategorien verwalten (nur eigene; die festen sind nicht änderbar) ----------
-const INV_CAT_COLORS = ['#34C786', '#22d3ee', '#38bdf8', '#38bdf8', '#D95C5C', '#cbd5e1', '#94a3b8', '#22A86E'];
+// ---------- Kategorien verwalten (Standard + eigene + CO₂e-Referenzwert) ----------
+const INV_CAT_COLORS = ['#34D399', '#38BDF8', '#4ADE80', '#FBBF24', '#FB7185', '#C084FC', '#22D3EE', '#F472B6', '#A78BFA'];
+
+function invCategoryUsageCounts() {
+  invEnsureState();
+  invSyncCategories();
+  const counts = {};
+  INV_CATEGORIES.forEach(c => { counts[c.id] = 0; });
+  const countedInv = new Set();
+  if (Array.isArray(state.materials)) {
+    state.materials.forEach(m => {
+      if (!m || m.deleted_at) return;
+      if (m.materialType === 'RECIPE') {
+        counts['Rezepte / Gerichte'] = (counts['Rezepte / Gerichte'] || 0) + 1;
+        if (m.invKey) countedInv.add(m.invKey);
+        return;
+      }
+      const it = m.invKey && state.inventory ? state.inventory[m.invKey] : null;
+      if (it && typeof invIsActiveItem === 'function' && !invIsActiveItem(it)) return;
+      if (it && it.foodId) countedInv.add(it.foodId);
+      const cat = m.category && INV_CATEGORIES.some(c => c.id === m.category) && m.category !== 'Vorrat' && m.category !== 'Sonstiges'
+        ? m.category
+        : invItemCategory(it || m);
+      counts[cat] = (counts[cat] || 0) + 1;
+    });
+  }
+  Object.values(state.inventory || {}).forEach(it => {
+    if (!it || countedInv.has(it.foodId)) return;
+    if (typeof invIsActiveItem === 'function' && !invIsActiveItem(it)) return;
+    const cat = invItemCategory(it);
+    counts[cat] = (counts[cat] || 0) + 1;
+  });
+  return counts;
+}
 
 function invOpenCategoryModal(msg) {
   invEnsureState();
   invSyncCategories();
   const custom = invCustomCategories();
-  const usage = id => Object.values(state.inventory).filter(it => (typeof invIsActiveItem !== 'function' || invIsActiveItem(it)) && it.category === id).length;
+  const counts = invCategoryUsageCounts();
+  const totalActive = Object.values(counts).reduce((s, n) => s + n, 0);
+  const co2Badge = c => {
+    if (c.isRecipeCategory) return `<span class="text-[9px] px-1.5 py-0.5 rounded bg-teal-500/15 border border-teal-500/30 text-teal-300 shrink-0" title="${invEsc(c.co2Source || '')}">aus Zutaten</span>`;
+    if (c.isNonFood) return `<span class="text-[9px] px-1.5 py-0.5 rounded bg-zinc-800 border border-border text-zinc-400 shrink-0" title="${invEsc(c.co2Source || '')}">0 kg · NF</span>`;
+    if (c.co2KgPerUnit === null || c.co2KgPerUnit === undefined) return '';
+    const v = Number(c.co2KgPerUnit).toFixed(1).replace('.', ',');
+    const tone = c.co2KgPerUnit >= 4 ? 'bg-rose-500/15 border-rose-500/35 text-rose-300' : (c.co2KgPerUnit >= 1.5 ? 'bg-amber-500/15 border-amber-500/35 text-amber-300' : 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300');
+    return `<span class="text-[9px] px-1.5 py-0.5 rounded border ${tone} shrink-0 tabular-nums" title="${invEsc(`${c.co2Source || ''}${c.co2Year ? ' (' + c.co2Year + ')' : ''}`)}">${v} kg/${invEsc(c.co2Unit || 'kg')}</span>`;
+  };
   const rows = custom.length ? custom.map((c, i) => `
     <div class="flex items-center gap-2">
       <input type="color" value="${/^#[0-9a-f]{6}$/i.test(c.color) ? c.color : '#94a3b8'}" onchange="invCatUpdate(${i}, 'color', this.value)" class="w-8 h-8 shrink-0 rounded-lg bg-zinc-900 border border-border p-0.5" aria-label="${typeof t === 'function' ? t('lg.catColorAria') : 'Farbe'}" />
       <input type="text" value="${invEsc(c.id)}" maxlength="30" onchange="invCatUpdate(${i}, 'id', this.value)" class="min-w-0 flex-1 px-2.5 py-1.5 rounded-lg bg-zinc-900 border border-border text-xs text-white focus:outline-none focus:border-cyan-500" />
-      <span class="text-[10px] text-zinc-500 shrink-0">${typeof t === 'function' ? t('lg.catArtAbbr', { n: usage(c.id) }) : `${usage(c.id)} Art.`}</span>
+      <span class="text-[10px] text-zinc-400 shrink-0 tabular-nums">${typeof t === 'function' ? t('lg.catArtAbbr', { n: counts[c.id] || 0 }) : `${counts[c.id] || 0} Art.`}</span>
       <button type="button" onclick="invCatDelete(${i})" class="text-zinc-500 hover:text-rose-400 px-1.5 py-1" aria-label="${typeof t === 'function' ? t('lg.catDelAria') : 'Löschen'}">✕</button>
     </div>`).join('') : `<p class="text-[11px] text-zinc-500">${typeof t === 'function' ? t('lg.noCustomCats') : 'Noch keine eigenen Kategorien.'}</p>`;
   openModal(`
@@ -410,26 +514,31 @@ function invOpenCategoryModal(msg) {
       <div class="flex items-start justify-between gap-2">
         <div>
           <h3 class="text-base font-semibold text-white">${typeof t === 'function' ? t('lg.catTitle') : 'Artikelkategorien'}</h3>
-          <p class="text-[11px] text-zinc-400">${typeof t === 'function' ? t('lg.catDesc') : 'Kategorien umbenennen und einfärben, eigene ergänzen oder löschen. Standardkategorien lassen sich nur zurücksetzen, nicht löschen.'}</p>
+          <p class="text-[11px] text-zinc-400">${typeof t === 'function' ? t('lg.catDesc') : '17 Standardkategorien (+ Sonstiges) inkl. validierter CO₂e-Referenzwerte (ifeu 2020, Poore &amp; Nemecek 2018, Agribalyse/CONCITO).'}</p>
         </div>
         <button type="button" onclick="closeModal(); render()" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
       </div>
       ${msg ? `<p class="text-[11px] text-cyan-300">${invEsc(msg)}</p>` : ''}
-      <div class="space-y-1.5">
-        <p class="text-[10px] uppercase tracking-wide text-zinc-500">${typeof t === 'function' ? t('lg.catGroupStd') : 'Standard'}</p>
+      <div class="flex items-center justify-between text-[10px] text-zinc-400 px-1">
+        <span>Gesamt aktive Artikel (inkl. Rezepte): <b class="text-white tabular-nums">${totalActive}</b></span>
+        <span>CO₂e-Einheit: <b class="text-zinc-300">kg CO₂e / kg bzw. l</b></span>
+      </div>
+      <div class="space-y-1.5 max-h-[55vh] overflow-y-auto pr-1">
+        <p class="text-[10px] uppercase tracking-wide text-zinc-500">${typeof t === 'function' ? t('lg.catGroupStd') : 'Standard (17 + Fallback)'}</p>
         ${INV_CATEGORIES.filter(c => !c.custom).map(c => `
-        <div class="flex items-center gap-2">
-          <input type="color" value="${c.color}" onchange="invCatBuiltin('${invEsc(c.id)}', 'color', this.value)" class="w-8 h-8 shrink-0 rounded-lg bg-zinc-900 border border-border p-0.5" aria-label="${typeof t === 'function' ? t('lg.catColorAria') : 'Farbe'}" />
-          <input type="text" value="${invEsc(c.label)}" maxlength="30" onchange="invCatBuiltin('${invEsc(c.id)}', 'label', this.value)" class="min-w-0 flex-1 px-2.5 py-1.5 rounded-lg bg-zinc-900 border border-border text-xs text-white focus:outline-none focus:border-cyan-500" />
-          <span class="text-[10px] text-zinc-500 shrink-0">${typeof t === 'function' ? t('lg.catArtAbbr', { n: Object.values(state.inventory).filter(it => (typeof invIsActiveItem !== 'function' || invIsActiveItem(it)) && invItemCategory(it) === c.id).length }) : `${Object.values(state.inventory).filter(it => (typeof invIsActiveItem !== 'function' || invIsActiveItem(it)) && invItemCategory(it) === c.id).length} Art.`}</span>
-          ${invCategoryOverrides()[c.id] ? `<button type="button" onclick="invCatBuiltin('${invEsc(c.id)}', 'reset')" class="text-[10px] text-sky-300 underline px-1">${typeof t === 'function' ? t('lg.catGroupStd') : 'Standard'}</button>` : '<span class="w-[3.2rem]"></span>'}
+        <div class="flex items-center gap-2 rounded-xl bg-zinc-900/50 border border-white/[0.04] px-1.5 py-1">
+          <input type="color" value="${c.color}" onchange="invCatBuiltin('${invEsc(c.id)}', 'color', this.value)" class="w-7 h-7 shrink-0 rounded-lg bg-zinc-900 border border-border p-0.5" aria-label="${typeof t === 'function' ? t('lg.catColorAria') : 'Farbe'}" />
+          <input type="text" value="${invEsc(c.label)}" maxlength="32" onchange="invCatBuiltin('${invEsc(c.id)}', 'label', this.value)" class="min-w-0 flex-1 px-2 py-1 rounded-lg bg-zinc-900 border border-border text-xs text-white focus:outline-none focus:border-cyan-500" />
+          ${co2Badge(c)}
+          <span class="text-[10px] text-zinc-400 shrink-0 tabular-nums w-12 text-right">${typeof t === 'function' ? t('lg.catArtAbbr', { n: counts[c.id] || 0 }) : `${counts[c.id] || 0} Art.`}</span>
+          ${invCategoryOverrides()[c.id] ? `<button type="button" onclick="invCatBuiltin('${invEsc(c.id)}', 'reset')" class="text-[10px] text-sky-300 underline px-1 shrink-0">${typeof t === 'function' ? t('lg.catGroupStd') : 'Reset'}</button>` : ''}
         </div>`).join('')}
-        <p class="text-[10px] uppercase tracking-wide text-zinc-500 pt-1">${typeof t === 'function' ? t('lg.catGroupCustom') : 'Eigene'}</p>
+        <p class="text-[10px] uppercase tracking-wide text-zinc-500 pt-2">${typeof t === 'function' ? t('lg.catGroupCustom') : 'Eigene'}</p>
         ${rows}
       </div>
       <div class="flex items-center gap-2 pt-1 border-t border-border">
         <input id="invCatNewColor" type="color" value="${INV_CAT_COLORS[custom.length % INV_CAT_COLORS.length]}" class="w-8 h-8 shrink-0 rounded-lg bg-zinc-900 border border-border p-0.5 mt-2" aria-label="${typeof t === 'function' ? t('lg.catColorAria') : 'Farbe'}" />
-        <input id="invCatNewName" type="text" maxlength="30" placeholder="${typeof t === 'function' ? t('lg.catNewPh') : 'Neue Kategorie'}" onkeydown="if(event.key==='Enter')invCatAdd()" class="min-w-0 flex-1 mt-2 px-2.5 py-1.5 rounded-lg bg-zinc-900 border border-border text-xs text-white focus:outline-none focus:border-cyan-500" />
+        <input id="invCatNewName" type="text" maxlength="32" placeholder="${typeof t === 'function' ? t('lg.catNewPh') : 'Neue Kategorie'}" onkeydown="if(event.key==='Enter')invCatAdd()" class="min-w-0 flex-1 mt-2 px-2.5 py-1.5 rounded-lg bg-zinc-900 border border-border text-xs text-white focus:outline-none focus:border-cyan-500" />
         <button type="button" onclick="invCatAdd()" class="mt-2 px-3 py-1.5 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-zinc-950 text-xs font-semibold">${typeof t === 'function' ? t('lg.btnAdd') : 'Hinzufügen'}</button>
       </div>
     </div>`);
