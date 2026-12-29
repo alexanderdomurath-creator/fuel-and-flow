@@ -2487,6 +2487,10 @@ function sfRenderExport() {
     ? (flFooter || receiptsFallbackFooter)
     : defaultCloseFooter;
 
+  const prevScrollEl = typeof document !== 'undefined' ? document.getElementById('sfExportScrollBody') : null;
+  const prevScrollTab = prevScrollEl ? (prevScrollEl.dataset.sfTab || '') : '';
+  const prevScrollTop = (prevScrollEl && prevScrollTab === activeTab) ? prevScrollEl.scrollTop : 0;
+
   openModal(`
     <div class="flex flex-col h-full min-h-0 overflow-hidden">
       <!-- Fixierter Header -->
@@ -2502,7 +2506,7 @@ function sfRenderExport() {
       </div>
 
       <!-- Eigenständig scrollbarer Body -->
-      <div class="flex-1 min-h-0 overflow-y-auto overflow-x-hidden px-4 sm:px-6 py-3.5 space-y-3">
+      <div id="sfExportScrollBody" data-sf-tab="${invEsc(activeTab)}" class="flex-1 min-h-0 overflow-y-auto overflow-x-hidden px-4 sm:px-6 py-3.5 space-y-3">
         ${bodyHtml}
       </div>
 
@@ -2511,4 +2515,9 @@ function sfRenderExport() {
         ${activeFooterHtml}
       </div>
     </div>`, { fullscreen: true });
+
+  if (prevScrollTop > 0 && typeof document !== 'undefined') {
+    const nextScrollEl = document.getElementById('sfExportScrollBody');
+    if (nextScrollEl) nextScrollEl.scrollTop = prevScrollTop;
+  }
 }

@@ -20,7 +20,7 @@ const FL_DEFAULT_MAP = {
   DEPOSIT: ['1320'],
   OTHER: []
 };
-const flState = { email: '', accounts: null, costObjects: null, loading: false, loadFailed: false, busy: false, handoverBusyIds: new Set(), handoverErrors: {}, syncingStatus: false, statusLoaded: false, msg: '', msgErr: false, authStatus: 'unknown', authError: '', authModalOpen: false, authModalReason: '', mapOpen: false };
+const flState = { email: '', accounts: null, costObjects: null, loading: false, loadFailed: false, busy: false, handoverBusyIds: new Set(), handoverErrors: {}, syncingStatus: false, statusLoaded: false, msg: '', msgErr: false, authStatus: 'unknown', authError: '', authModalOpen: false, authModalReason: '', mapOpen: false, incompleteOpen: false };
 let _flMemSession = null;
 let _flExpiredNotified = false;
 
@@ -731,10 +731,10 @@ function flSummarizeExportStatus(ex) {
     splitsByRec.set(s.receiptId, arr);
   });
   const res = {
-    total: 0, booked: 0, pendingBooking: 0, incompleteSplits: 0,
+    total: 0, booked: 0, pendingBooking: 0, pendingResync: 0, incompleteSplits: 0,
     clearingOpen1900: 0, cleared: 0, reversed: 0, unknown: 0,
     openAttention: 0, overdue: 0,
-    pendingHeaders: [], incompleteHeaders: [], attentionHeaders: []
+    pendingHeaders: [], resyncHeaders: [], incompleteHeaders: [], attentionHeaders: []
   };
   ((ex && ex.headers) || []).forEach(h => {
     const p = byId.get(h.id);
@@ -745,6 +745,7 @@ function flSummarizeExportStatus(ex) {
     res.total++;
     if (st.bookedInStash) res.booked++;
     if (st.isPendingBooking) { res.pendingBooking++; res.pendingHeaders.push(h); }
+    if (st.isResyncNeeded) { res.pendingResync++; res.resyncHeaders.push(h); }
     if (st.bookedInStash && !st.splitsComplete) { res.incompleteSplits++; res.incompleteHeaders.push(h); }
     if (st.clearingOpen1900) res.clearingOpen1900++;
     if (st.status === 'cleared') res.cleared++;
@@ -1079,7 +1080,7 @@ async function flSyncStatus(silent = false, opts = {}) {
     } else if (changed) {
       sfRenderExport();
     }
-    if (opts && opts.toast && typeof showToast === 'function') {
+    if ((opts && opts.toast || !silent) && typeof showToast === 'function') {
       showToast(statusText);
     }
     if (changed && typeof invArchiveRefresh === 'function') invArchiveRefresh();
@@ -1089,7 +1090,7 @@ async function flSyncStatus(silent = false, opts = {}) {
   } finally {
     flState.syncingStatus = false;
     flUpdateArchiveStashBtn();
-    if (!silent) sfRenderExport();
+    if (!silent && typeof sfRenderExport === 'function') sfRenderExport();
   }
 }
 
@@ -2088,6 +2089,34 @@ function flCloseMapPanel() {
   }
 }
 
+function flToggleIncompletePanel(ev) {
+  if (ev) { ev.preventDefault(); ev.stopPropagation(); }
+  flState.incompleteOpen = !flState.incompleteOpen;
+  if (typeof sfRenderExport === 'function') sfRenderExport();
+  if (flState.incompleteOpen && typeof document !== 'undefined') {
+    setTimeout(() => {
+      const panel = document.getElementById('flIncompletePanel');
+      if (panel && typeof panel.scrollIntoView === 'function') panel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }, 30);
+  }
+}
+
+function flCloseIncompletePanel() {
+  if (!flState.incompleteOpen) return;
+  flState.incompleteOpen = false;
+  if (typeof sfRenderExport === 'function') sfRenderExport();
+}
+
+function flOpenIncompleteReceipt(purId) {
+  const id = String(purId || '').trim();
+  if (!id) return;
+  if (typeof sfOpenAlloc === 'function') {
+    sfOpenAlloc(id);
+  } else if (typeof sfOpenReceiptDetail === 'function') {
+    sfOpenReceiptDetail(id);
+  }
+}
+
 function flRenderBookingSection(ex) {
   if (typeof isModuleEnabled === 'function' && !isModuleEnabled('finance')) return '';
   const _t = typeof t === 'function' ? t : (k, p) => k;
@@ -2124,10 +2153,41 @@ function flRenderBookingSection(ex) {
   const statusSummary = done ? [
     stCounts.cleared ? `<span class="text-emerald-300">✓ ${_t('fl.stSumCleared', { n: stCounts.cleared })}</span>` : '',
     stCounts.open ? `<span class="text-sky-300 inline-flex items-center gap-1">${uiIcon('hourglass', 'w-3 h-3')}<span>${_t('fl.stSumOpen1900', { n: stCounts.open })}</span></span>` : '',
-    stCounts.incomplete ? `<span class="text-cyan-300 font-semibold">⚠ ${_t('fl.stSumIncomplete', { n: stCounts.incomplete })}</span>` : '',
+    stCounts.incomplete ? `<button type="button" onclick="flToggleIncompletePanel(event)" aria-expanded="${flState.incompleteOpen ? 'true' : 'false'}" aria-controls="flIncompletePanel" class="text-cyan-300 font-semibold hover:underline focus:outline-none focus:ring-1 focus:ring-cyan-400/60 rounded cursor-pointer inline-flex items-center gap-0.5">⚠ ${_t('fl.stSumIncomplete', { n: stCounts.incomplete })}</button>` : '',
     stCounts.reversed ? `<span class="text-rose-300">↺ ${_t('fl.stSumReversed', { n: stCounts.reversed })}</span>` : '',
     stCounts.unknown ? `<span class="text-zinc-400">${_t('fl.statusUnchecked', { n: stCounts.unknown })}</span>` : ''
   ].filter(Boolean).join(' · ') : '';
+  const splitsByRecMap = new Map();
+  ((ex && ex.splits) || []).forEach(sp => {
+    if (!sp || !sp.receiptId) return;
+    const arr = splitsByRecMap.get(sp.receiptId) || [];
+    arr.push(sp);
+    splitsByRecMap.set(sp.receiptId, arr);
+  });
+  const incompletePanelHtml = (flState.incompleteOpen && sum.incompleteHeaders.length) ? `<div id="flIncompletePanel" class="rounded-xl bg-zinc-950/80 border border-cyan-500/35 p-2.5 space-y-2">
+    <div class="flex items-center justify-between gap-2 pb-1.5 border-b border-zinc-800/80">
+      <span class="text-[11px] font-semibold text-cyan-300">⚠ ${_t('fl.incompletePanelTitle', { n: sum.incompleteHeaders.length })}</span>
+      <button type="button" onclick="flCloseIncompletePanel()" aria-label="${invEsc(_t('fe.close'))}" class="text-[10px] text-zinc-400 hover:text-white px-1.5 py-0.5 rounded-md hover:bg-zinc-800 transition cursor-pointer">✕</button>
+    </div>
+    <div class="space-y-1.5">
+      ${sum.incompleteHeaders.map(h => {
+        const p = byId.get(h.id);
+        const st = flEvaluatePurchaseStatus(p, h, splitsByRecMap.get(h.id) || []);
+        const reasons = st.incompleteReasons.length ? st.incompleteReasons.join(' · ') : _t('fe.incompleteFallback');
+        const merchant = h.merchant || (p && p.store) || _t('fe.receipt');
+        return `<div class="rounded-lg bg-zinc-900/90 border border-zinc-800/90 px-2.5 py-2 flex items-start justify-between gap-2">
+          <div class="min-w-0 flex-1 space-y-0.5">
+            <div class="text-[11px] font-semibold text-zinc-100 truncate">${invEsc(h.date || (p && p.date) || '–')} · ${invEsc(merchant)}</div>
+            <div class="text-[10px] text-cyan-300/90 leading-snug">${invEsc(reasons)}</div>
+          </div>
+          <div class="shrink-0 flex flex-col items-end gap-1">
+            <span class="text-[11px] font-semibold text-white tabular-nums">${invEur(h.totalAmount)}</span>
+            <button type="button" onclick="flOpenIncompleteReceipt('${invEsc(h.id)}')" class="px-2 py-0.5 rounded-md bg-sky-500/20 hover:bg-sky-500/30 border border-sky-500/40 text-sky-200 text-[10px] font-semibold transition cursor-pointer">${_t('fl.openReceiptBtn')}</button>
+          </div>
+        </div>`;
+      }).join('')}
+    </div>
+  </div>` : '';
   const overdueHtml = overdueList.length ? `<div class="rounded-xl bg-zinc-950/70 border border-cyan-500/30 p-2 space-y-1">
     <div class="text-[11px] font-semibold text-cyan-300 inline-flex items-center gap-1">${uiIcon('alert', 'w-3.5 h-3.5 shrink-0')}<span>${_t('fl.overdueTitle', { n: overdueList.length, sfx: overdueList.length > 1 ? 's' : '' })}</span></div>
     <p class="text-[10px] text-zinc-400">${_t('fl.overdueSub')}</p>
@@ -2176,8 +2236,9 @@ function flRenderBookingSection(ex) {
       </div>
       ${mapHtml}
     </div>
-    <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] text-zinc-400 pt-1 border-t border-zinc-800/80"><span>${_t('fl.statusLine', { p: sum.pendingBooking, d: done })}${sum.incompleteSplits ? _t('fl.incompleteShort', { n: sum.incompleteSplits }) : ''}</span><span class="flex items-center gap-2">${done ? `<button type="button" onclick="flSyncStatus()" ${flState.syncingStatus ? 'disabled' : ''} class="text-[10px] text-sky-300 hover:text-sky-200 underline disabled:opacity-40">${flState.syncingStatus ? _t('fe.checking') : _t('fe.syncStatus')}</button>` : ''}<button type="button" onclick="flShowStatusHelp()" title="${invEsc(_t('fl.statusHelpTitle'))}" aria-label="${invEsc(_t('fl.statusHelpAria'))}" class="w-5 h-5 rounded-md bg-zinc-800 hover:bg-zinc-700 border border-border text-[10px] font-semibold text-zinc-300 hover:text-white inline-flex items-center justify-center">ⓘ</button></span></div>
+    <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] text-zinc-400 pt-1 border-t border-zinc-800/80"><span class="inline-flex flex-wrap items-center gap-x-1 gap-y-0.5"><span>${_t('fl.statusLine', { p: sum.pendingBooking, d: done })}</span>${sum.pendingResync ? `<span class="text-sky-300"> · ${_t('fl.resyncShort', { n: sum.pendingResync })}</span>` : ''}${sum.incompleteSplits ? `<span> · </span><button type="button" onclick="flToggleIncompletePanel(event)" aria-expanded="${flState.incompleteOpen ? 'true' : 'false'}" aria-controls="flIncompletePanel" class="text-cyan-300 hover:underline focus:outline-none focus:ring-1 focus:ring-cyan-400/60 rounded cursor-pointer">${_t('fl.incompleteCountOnly', { n: sum.incompleteSplits })}</button>` : ''}</span><span class="flex items-center gap-2">${done ? `<button type="button" onclick="event.preventDefault(); flSyncStatus()" ${flState.syncingStatus ? 'disabled aria-busy="true"' : ''} class="text-[10px] text-sky-300 hover:text-sky-200 underline disabled:opacity-60 inline-flex items-center gap-1 cursor-pointer">${flState.syncingStatus ? `<span class="inline-block w-2.5 h-2.5 border border-sky-300 border-t-transparent rounded-full animate-spin"></span><span>${_t('fe.checking')}</span>` : _t('fe.syncStatus')}</button>` : ''}<button type="button" onclick="flShowStatusHelp()" title="${invEsc(_t('fl.statusHelpTitle'))}" aria-label="${invEsc(_t('fl.statusHelpAria'))}" class="w-5 h-5 rounded-md bg-zinc-800 hover:bg-zinc-700 border border-border text-[10px] font-semibold text-zinc-300 hover:text-white inline-flex items-center justify-center">ⓘ</button></span></div>
     ${statusSummary ? `<div class="text-[10px] flex flex-wrap gap-x-2 gap-y-0.5">${statusSummary}</div>` : ''}
+    ${incompletePanelHtml}
     ${overdueHtml}
     ${flQueueHtml()}
     ${(() => {
@@ -2247,7 +2308,13 @@ function flFooterHtml(ex) {
     : '';
   let postLabel = _t('fl.footerAllBooked');
   if (pending.length) {
-    postLabel = _t('fl.footerPostCount', { n: pending.length });
+    if (sum.pendingBooking === 0 && sum.pendingResync > 0) {
+      postLabel = _t('fl.footerResyncCount', { n: sum.pendingResync });
+    } else if (sum.pendingResync > 0) {
+      postLabel = _t('fl.footerPostMixed', { n: pending.length, r: sum.pendingResync });
+    } else {
+      postLabel = _t('fl.footerPostCount', { n: pending.length });
+    }
   } else if (sum.incompleteSplits > 0) {
     postLabel = _t('fl.footerIncomplete', { n: sum.incompleteSplits });
   } else if (sum.clearingOpen1900 > 0) {
