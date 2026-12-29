@@ -1310,7 +1310,7 @@ function generateAppIconDataUrl(size) {
   return canvas.toDataURL('image/png');
 }
 
-const APP_VERSION = 'v20261229-637';
+const APP_VERSION = 'v20261229-638';
 let appVersionStatus = 'checking'; // 'checking' | 'current' | 'outdated' | 'offline'
 let appRemoteVersion = '';
 let appVersionLastCheckMs = 0;
@@ -29265,15 +29265,35 @@ function extractTimelineLocalDate(isoStr) {
 
 const TIMELINE_VISITS_SQL = `create table if not exists public.timeline_visits (
   sync_key text not null,
+  user_id uuid references auth.users(id) on delete cascade default auth.uid(),
   date text not null,
   visits jsonb not null default '[]'::jsonb,
   updated_at timestamptz not null default now(),
   primary key (sync_key, date)
 );
+create index if not exists timeline_visits_user_id_idx on public.timeline_visits (user_id);
 alter table public.timeline_visits enable row level security;
 drop policy if exists "timeline_visits_all" on public.timeline_visits;
-create policy "timeline_visits_all" on public.timeline_visits for all using (true) with check (true);
-grant select, insert, update, delete on public.timeline_visits to anon, authenticated;`;
+drop policy if exists timeline_visits_owner_strict on public.timeline_visits;
+create policy timeline_visits_owner_strict on public.timeline_visits
+  for all
+  using (
+    user_id = auth.uid()
+    or (
+      user_id is null
+      and auth.uid() is null
+      and sync_key = (nullif(current_setting('request.headers', true), '')::json ->> 'x-sync-key')
+    )
+  )
+  with check (
+    user_id = auth.uid()
+    or (
+      user_id is null
+      and auth.uid() is null
+      and sync_key = (nullif(current_setting('request.headers', true), '')::json ->> 'x-sync-key')
+    )
+  );
+grant select, insert, update, delete on public.timeline_visits to authenticated;`;
 
 async function syncTimelineVisitsToCloud(targetDates = null, onProgress = null) {
   const cfg = typeof getSyncConfig === 'function' ? getSyncConfig() : null;
@@ -30020,13 +30040,17 @@ function closeGeminiKeyHelpModal() {
 function syncGeminiKeyFromState() {
   if (!state || typeof state !== 'object') return;
   if (!state.settings || typeof state.settings !== 'object') state.settings = {};
-  if (state.settings.syncGeminiKey === false) {
-    if (state.settings.geminiApiKey) state.settings.geminiApiKey = '';
-    return;
-  }
   let localKey = '';
   try { localKey = (localStorage.getItem(GEMINI_KEY_STORAGE) || '').trim(); } catch (e) {}
   const stateKey = String(state.settings.geminiApiKey || '').trim();
+  // BYOK-Sicherheit: Gemini-Key standardmäßig nur lokal in localStorage halten (Opt-in für Cloud-Sync).
+  if (state.settings.syncGeminiKey !== true) {
+    if (!localKey && stateKey) {
+      try { localStorage.setItem(GEMINI_KEY_STORAGE, stateKey); } catch (e) {}
+    }
+    if (state.settings.geminiApiKey) state.settings.geminiApiKey = '';
+    return;
+  }
   if (!localKey && stateKey) {
     try { localStorage.setItem(GEMINI_KEY_STORAGE, stateKey); } catch (e) {}
   } else if (localKey && !stateKey) {
@@ -30043,8 +30067,11 @@ function setCentralGeminiApiKey(val) {
   });
   if (state && typeof state === 'object') {
     if (!state.settings || typeof state.settings !== 'object') state.settings = {};
-    if (state.settings.syncGeminiKey !== false) {
+    if (state.settings.syncGeminiKey === true) {
       state.settings.geminiApiKey = val;
+      if (typeof saveState === 'function') saveState();
+    } else if (state.settings.geminiApiKey) {
+      state.settings.geminiApiKey = '';
       if (typeof saveState === 'function') saveState();
     }
   }
