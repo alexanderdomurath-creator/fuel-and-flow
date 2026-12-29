@@ -498,6 +498,7 @@ create policy bom_items_delete_tier on public.bom_items
 do $$
 declare
   tbl text;
+  has_sync_key boolean;
   strict_tables text[] := array[
     'material_documents',
     'material_document_items',
@@ -516,28 +517,47 @@ begin
       execute format('create index if not exists %I on public.%I (user_id)', tbl || '_user_id_idx', tbl);
       execute format('alter table public.%I enable row level security', tbl);
       execute format('drop policy if exists %I on public.%I', tbl || '_owner_strict', tbl);
-      execute format($p$
-        create policy %I on public.%I
-          for all
-          using (
-            user_id = auth.uid()
-            or (
-              user_id is null
-              and auth.uid() is null
-              and sync_key = (nullif(current_setting('request.headers', true), '')::json ->> 'x-sync-key')
+      select exists (
+        select 1 from information_schema.columns
+        where table_schema = 'public' and table_name = tbl and column_name = 'sync_key'
+      ) into has_sync_key;
+      if has_sync_key then
+        execute format($p$
+          create policy %I on public.%I
+            for all
+            using (
+              user_id = auth.uid()
+              or (
+                user_id is null
+                and auth.uid() is null
+                and sync_key = (nullif(current_setting('request.headers', true), '')::json ->> 'x-sync-key')
+              )
+              or public.ember_is_global_admin()
             )
-            or public.ember_is_global_admin()
-          )
-          with check (
-            user_id = auth.uid()
-            or (
-              user_id is null
-              and auth.uid() is null
-              and sync_key = (nullif(current_setting('request.headers', true), '')::json ->> 'x-sync-key')
+            with check (
+              user_id = auth.uid()
+              or (
+                user_id is null
+                and auth.uid() is null
+                and sync_key = (nullif(current_setting('request.headers', true), '')::json ->> 'x-sync-key')
+              )
+              or public.ember_is_global_admin()
             )
-            or public.ember_is_global_admin()
-          )
-      $p$, tbl || '_owner_strict', tbl);
+        $p$, tbl || '_owner_strict', tbl);
+      else
+        execute format($p$
+          create policy %I on public.%I
+            for all
+            using (
+              user_id = auth.uid()
+              or public.ember_is_global_admin()
+            )
+            with check (
+              user_id = auth.uid()
+              or public.ember_is_global_admin()
+            )
+        $p$, tbl || '_owner_strict', tbl);
+      end if;
     end if;
   end loop;
 end $$;
