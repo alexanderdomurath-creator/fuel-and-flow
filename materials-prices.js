@@ -224,6 +224,167 @@ function matPriceButtonHtml() {
   return parts.join('');
 }
 
+let matPriceFillModalState = {
+  allRaw: true,
+  search: '',
+  found: [], // [{ id, name, per100, src, unitLabel }]
+  inputs: {},
+  errors: {},
+  errBanner: '',
+  manualSaved: 0,
+  hasRun: false
+};
+
+function matPriceFillFilteredMissing() {
+  const list = matPriceMissing(matPriceFillModalState.allRaw);
+  const q = String(matPriceFillModalState.search || '').trim().toLowerCase();
+  if (!q) return list;
+  return list.filter(m => {
+    const meta = (typeof maintItemMeta === 'function' ? maintItemMeta(m) : '').toLowerCase();
+    return String(m.name || '').toLowerCase().includes(q) || meta.includes(q);
+  });
+}
+
+function matPriceFillRowHtml(m) {
+  const id = String(m.id);
+  const escId = invEsc(id);
+  const uInfo = matPriceDefaultUnitInfo(m);
+  const unitTxt = uInfo.isMass ? (uInfo.baseUnit === 'ml' ? '€/l' : '€/kg') : `€/${uInfo.baseUnit}`;
+  const meta = typeof maintItemMeta === 'function' ? maintItemMeta(m) : '';
+  const curVal = String(matPriceFillModalState.inputs[id] || '');
+  const err = String(matPriceFillModalState.errors[id] || '');
+  const it = typeof matInvItem === 'function' ? matInvItem(m) : null;
+  const openBtn = it && typeof invOpenItem === 'function'
+    ? `closeModal(); invOpenItem('${invEsc(it.foodId)}')`
+    : `matEanOpen('${escId}')`;
+  const bodyHtml = `
+    <div class="flex items-center gap-1.5">
+      <div class="relative min-w-0 flex-1">
+        <input id="mpManualInput-${escId}" type="text" inputmode="decimal" value="${invEsc(curVal)}" placeholder="${invEsc(unitTxt)}"
+          oninput="matPriceFillSetInput('${escId}', this.value)"
+          onkeydown="if(event.key==='Enter'){event.preventDefault();matPriceSaveManualApprox('${escId}');}"
+          class="w-full bg-zinc-900 border ${err ? 'border-rose-500/60' : 'border-border'} rounded-lg px-2.5 py-1.5 pr-12 text-xs text-white placeholder-zinc-500 outline-none focus:border-cyan-500" />
+        <span class="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-[10px] text-zinc-500">${invEsc(unitTxt)}</span>
+      </div>
+      <button type="button" onclick="matPriceSaveManualApprox('${escId}')"
+        class="shrink-0 px-3 py-1.5 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-zinc-950 text-[11px] font-semibold transition">Speichern</button>
+      <button type="button" onclick="${openBtn}" title="Artikel öffnen"
+        class="shrink-0 px-2.5 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-border text-zinc-200 text-[11px] font-semibold transition">✎</button>
+    </div>`;
+  return typeof maintManualCardHtml === 'function'
+    ? maintManualCardHtml({ rowId: `mpManualRow-${id}`, name: m.name, meta, err, errId: `mpManualErr-${id}`, bodyHtml })
+    : bodyHtml;
+}
+
+function matPriceFillSetInput(matId, val) {
+  matPriceFillModalState.inputs[matId] = String(val || '');
+  if (matPriceFillModalState.errors[matId]) {
+    delete matPriceFillModalState.errors[matId];
+    const errEl = document.getElementById(`mpManualErr-${matId}`);
+    if (errEl) { errEl.textContent = ''; errEl.classList.add('hidden'); }
+    const rowEl = document.getElementById(`mpManualRow-${matId}`);
+    if (rowEl) { rowEl.classList.remove('border-rose-500/50'); rowEl.classList.add('border-border'); }
+  }
+}
+
+function matPriceFillSetSearch(val) {
+  matPriceFillModalState.search = String(val || '');
+  const src = matPriceMissing(matPriceFillModalState.allRaw);
+  const filt = matPriceFillFilteredMissing();
+  if (typeof maintUpdateManualListDom === 'function') {
+    maintUpdateManualListDom('mpManual', src.length, filt.length, !!matPriceFillModalState.search.trim(), filt.map(matPriceFillRowHtml).join(''), 'Alle Artikel haben bereits einen Preis.');
+  }
+}
+
+function matPriceSaveManualApprox(matId) {
+  const m = matById(matId);
+  if (!m) return;
+  const inp = document.getElementById(`mpManualInput-${matId}`);
+  const raw = String(inp ? inp.value : (matPriceFillModalState.inputs[matId] || '')).trim().replace(',', '.');
+  const setErr = msg => {
+    matPriceFillModalState.errors[matId] = msg;
+    const errEl = document.getElementById(`mpManualErr-${matId}`);
+    const rowEl = document.getElementById(`mpManualRow-${matId}`);
+    if (errEl) { errEl.textContent = msg; errEl.classList.remove('hidden'); }
+    if (rowEl) { rowEl.classList.remove('border-border'); rowEl.classList.add('border-rose-500/50'); }
+  };
+  if (!raw) { setErr('Bitte einen Preis eingeben.'); return; }
+  const priceVal = Number(raw);
+  if (!Number.isFinite(priceVal) || priceVal <= 0 || priceVal > 9999) {
+    setErr('Bitte eine gültige positive Zahl eingeben (z. B. 2,49).');
+    return;
+  }
+  const uInfo = matPriceDefaultUnitInfo(m);
+  const per100 = matPriceToPer100(priceVal, uInfo.priceUnit, uInfo.unit, uInfo.baseUnit);
+  if (!(per100 > 0)) { setErr('Preis konnte nicht umgerechnet werden.'); return; }
+  const nowIso = new Date().toISOString();
+  m.estPricePer100 = Math.round(per100 * 10000) / 10000;
+  m.estPriceSrc = 'Manuell geschätzt';
+  m.estPriceAt = nowIso;
+  m.updatedAt = nowIso;
+  if (typeof saveState === 'function') saveState();
+  delete matPriceFillModalState.inputs[matId];
+  delete matPriceFillModalState.errors[matId];
+  matPriceFillModalState.manualSaved = (matPriceFillModalState.manualSaved || 0) + 1;
+  if (typeof render === 'function') render();
+  matPriceFillRenderModal();
+  if (typeof showToast === 'function') showToast(`✓ Preis für „${m.name}“ gespeichert`);
+}
+
+function matPriceFillRenderModal() {
+  const st = matPriceFillModalState;
+  const missing = matPriceMissing(st.allRaw);
+  const filtered = matPriceFillFilteredMissing();
+  const foundHtml = st.found.length ? `
+    <div class="rounded-2xl bg-emerald-500/10 border border-emerald-500/30 p-3 space-y-1.5">
+      <div class="flex items-center justify-between gap-2">
+        <span class="text-xs font-semibold text-emerald-200">Gefundene Näherungspreise</span>
+        <span class="text-[10px] font-semibold text-emerald-300">${st.found.length}</span>
+      </div>
+      <div class="space-y-1 max-h-[24vh] overflow-y-auto overscroll-contain pr-0.5">
+        ${st.found.map(f => `
+          <div class="flex items-center justify-between gap-2 text-[11px] bg-zinc-950/60 border border-border rounded-lg px-2.5 py-1.5">
+            <span class="text-white truncate">${invEsc(f.name)}</span>
+            <span class="text-zinc-400 shrink-0 tabular-nums">≈ ${invEur(f.displayPrice)} / ${invEsc(f.unitLabel)}</span>
+          </div>`).join('')}
+      </div>
+    </div>` : '';
+
+  const listHtml = filtered.length
+    ? filtered.map(matPriceFillRowHtml).join('')
+    : `<p class="text-[11px] text-zinc-500 text-center py-3">${missing.length ? 'Keine Artikel passend zum Filter gefunden.' : 'Alle Artikel haben bereits einen Preis.'}</p>`;
+
+  const manualSectionHtml = missing.length && typeof maintRenderManualSection === 'function'
+    ? maintRenderManualSection({
+        idPrefix: 'mpManual',
+        title: st.hasRun ? 'Ohne Preis / Manuelle Pflege' : 'Alle Artikel ohne Preis',
+        countText: st.search.trim() ? `${filtered.length} / ${missing.length}` : String(missing.length),
+        searchValue: st.search,
+        searchOninput: 'matPriceFillSetSearch(this.value)',
+        listHtml
+      })
+    : '';
+
+  openModal(`
+    <div class="space-y-3">
+      <div class="flex items-start justify-between gap-2">
+        <div class="min-w-0">
+          <h3 class="text-base font-semibold text-white inline-flex items-center gap-2">${uiIcon('euro', 'w-4 h-4 text-cyan-400')}<span>Schnelle Näherungspreise</span></h3>
+          <p class="text-[11px] text-zinc-400">Automatisch ermittelte Schätzpreise und offene Artikel zur direkten manuellen Eingabe.</p>
+        </div>
+        <button type="button" onclick="closeModal()" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
+      </div>
+      ${st.errBanner ? `<div class="rounded-xl bg-amber-500/10 border border-amber-500/35 px-3 py-2 text-[11px] text-amber-200">${invEsc(st.errBanner)}</div>` : ''}
+      <div class="text-[11px] text-zinc-400">${missing.length ? `${st.found.length} gefunden · ${missing.length} weiterhin ohne Preis` : 'Alle Artikel haben bereits einen Preis.'}${st.manualSaved > 0 ? ` <span class="text-emerald-300 font-semibold">· ${st.manualSaved} manuell gespeichert</span>` : ''}</div>
+      ${foundHtml}
+      ${st.hasRun && !st.found.length && missing.length ? `<div class="rounded-xl bg-zinc-900/70 border border-border px-3 py-2 text-[11px] text-zinc-400">Keine Preise automatisch gefunden – unten direkt manuell nachtragen.</div>` : ''}
+      ${manualSectionHtml}
+      <div class="flex gap-2">
+        <button type="button" onclick="closeModal()" class="w-full py-2.5 rounded-2xl bg-cyan-500 hover:bg-cyan-400 text-zinc-950 font-semibold text-xs">Schließen</button>
+      </div>
+    </div>`);
+}
+
 async function matPriceFillRun(allRaw = false) {
   if (matPriceBusy) return;
   const list = matPriceMissing(allRaw);
@@ -258,6 +419,7 @@ async function matPriceFillRun(allRaw = false) {
       }
     }
     const nowIso = new Date().toISOString();
+    const foundArr = [];
     found.forEach((r, id) => {
       const m = matById(id);
       if (!m) return;
@@ -265,20 +427,31 @@ async function matPriceFillRun(allRaw = false) {
       m.estPriceSrc = r.src;
       m.estPriceAt = nowIso;
       m.updatedAt = nowIso;
+      const uInfo = matPriceDefaultUnitInfo(m);
+      foundArr.push({
+        id: m.id,
+        name: m.name,
+        displayPrice: uInfo.isMass ? r.per100 * 10 : r.per100 / 100,
+        unitLabel: uInfo.isMass ? (uInfo.baseUnit === 'ml' ? 'l' : 'kg') : uInfo.baseUnit,
+        src: r.src
+      });
     });
     if (found.size && typeof saveState === 'function') saveState();
+    matPriceFillModalState = {
+      allRaw,
+      search: '',
+      found: foundArr,
+      inputs: {},
+      errors: {},
+      errBanner: noKey ? 'Gemini API-Key fehlt – offene Artikel können unten direkt manuell bewertet werden.' : (failed || ''),
+      manualSaved: 0,
+      hasRun: true
+    };
   } finally {
     matPriceBusy = false;
   }
   if (typeof render === 'function') render();
-  const missingLeft = list.length - found.size;
-  let msg = found.size
-    ? (found.size === 1 ? (typeof t === 'function' ? t('mp.approxSaved1') : '≈ 1 Näherungspreis eingetragen') : (typeof t === 'function' ? t('mp.approxSavedN', { n: found.size }) : `≈ ${found.size} Näherungspreise eingetragen`))
-    : (typeof t === 'function' ? t('mp.noPricesFound') : 'Keine Preise gefunden');
-  if (missingLeft > 0 && found.size) msg += typeof t === 'function' ? t('mp.missingLeftSuffix', { n: missingLeft }) : ` · ${missingLeft} ohne Preis`;
-  if (noKey && missingLeft > 0) msg += typeof t === 'function' ? t('mp.missingKeySuffix') : ' (Gemini API-Key fehlt)';
-  else if (failed && missingLeft > 0) msg += ` (${failed})`;
-  if (typeof showToast === 'function') showToast(msg);
+  if (typeof openModal === 'function') matPriceFillRenderModal();
 }
 
 function matPriceClear(id) {
@@ -1103,6 +1276,7 @@ function matPriceBatchFilteredRows() {
     const prop = matPriceBatch.proposals.get(m.id);
     const pStatus = (prop && prop.plausibility && prop.plausibility.status) || (m.priceAudit && m.priceAudit.plausibilityStatus) || '';
     if (matPriceBatch.statusFilter === 'unvalued' && !unvalued && !prop) return false;
+    if (matPriceBatch.statusFilter === 'no_proposal' && (prop || !unvalued)) return false;
     if (matPriceBatch.statusFilter === 'approx' && !(Number(m.estPricePer100) > 0)) return false;
     if (matPriceBatch.statusFilter === 'flagged' && !['pruefen', 'unplausibel'].includes(pStatus)) return false;
 
@@ -1212,6 +1386,7 @@ function matPriceBatchRender() {
           class="col-span-2 sm:col-span-1 px-2.5 py-1.5 rounded-xl bg-zinc-900 border border-border text-xs text-white placeholder-zinc-500 outline-none focus:border-cyan-500" />
         <select onchange="matPriceBatch.statusFilter=this.value; matPriceBatchRender()" class="px-2 py-1.5 rounded-xl bg-zinc-900 border border-border text-xs text-white outline-none">
           <option value="unvalued" ${b.statusFilter === 'unvalued' ? 'selected' : ''}>${typeof t === 'function' ? t('mp.fltUnvalued') : 'Nur unbewertete'}</option>
+          <option value="no_proposal" ${b.statusFilter === 'no_proposal' ? 'selected' : ''}>Ohne Vorschlag / Offen</option>
           <option value="approx" ${b.statusFilter === 'approx' ? 'selected' : ''}>${typeof t === 'function' ? t('mp.fltApprox') : 'Mit Näherungspreis'}</option>
           <option value="flagged" ${b.statusFilter === 'flagged' ? 'selected' : ''}>${typeof t === 'function' ? t('mp.fltFlagged') : 'Auffällige Plausibilität'}</option>
           <option value="all" ${b.statusFilter === 'all' ? 'selected' : ''}>${typeof t === 'function' ? t('mp.fltAll') : 'Alle Rohmaterialien'}</option>
@@ -1228,7 +1403,7 @@ function matPriceBatchRender() {
       </div>
 
       <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] text-zinc-400">
-        <span>${typeof t === 'function' ? t('mp.shownSelected', { shown: rows.length, sel: selCount }) : `${rows.length} angezeigt · <b>${selCount}</b> ausgewählt`}</span>
+        <span>${typeof t === 'function' ? t('mp.shownSelected', { shown: rows.length, sel: selCount }) : `${rows.length} angezeigt · <b>${selCount}</b> ausgewählt`}${b.proposals.size ? ` · <button type="button" onclick="matPriceBatch.statusFilter='no_proposal'; matPriceBatchRender()" class="text-amber-300 hover:underline font-semibold">${rows.filter(m => !b.proposals.has(m.id)).length} ohne Vorschlag</button>` : ''}</span>
         <div class="flex items-center gap-2">
           <button type="button" onclick="matPriceBatchSelectAll(true)" class="text-cyan-300 hover:underline">${typeof t === 'function' ? t('mp.btnSelectAll') : 'Alle wählen'}</button>
           <button type="button" onclick="matPriceBatchSelectAll(false)" class="text-zinc-400 hover:underline">${typeof t === 'function' ? t('mp.btnClearSel') : 'Auswahl aufheben'}</button>

@@ -2858,9 +2858,216 @@ function matNutrButtonHtml() {
   return `<button type="button" onclick="matNutrFillRun(false)" ${matNutrBusy ? 'disabled' : ''} class="w-full py-2 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 disabled:opacity-50 border border-cyan-500/40 text-cyan-200 text-[11px] font-semibold inline-flex items-center justify-center gap-1.5 transition">${matNutrBusy ? (typeof t === 'function' ? t('mat.nutrFillBusy') : 'Nährwerte werden per KI ergänzt …') : `${uiIcon('sparkles')}<span>${typeof t === 'function' ? t('mat.nutrFillBtn', { n }) : `Fehlende Nährwerte per KI ergänzen (${n})`}</span>`}</button>`;
 }
 
+let matNutrModalState = {
+  busy: false,
+  search: '',
+  found: [], // [{ id, name, kcal100, p100, c100, f100 }]
+  inputs: {}, // matId -> { kcal, p, c, f }
+  errors: {},
+  errBanner: '',
+  manualSaved: 0,
+  hasRun: false
+};
+
+function matNutrOpenManual() {
+  matNutrModalState = {
+    busy: false,
+    search: '',
+    found: [],
+    inputs: {},
+    errors: {},
+    errBanner: '',
+    manualSaved: 0,
+    hasRun: false
+  };
+  matNutrRenderModal();
+}
+
+function matNutrModalFilteredMissing() {
+  const list = matNutrMissing();
+  const q = String(matNutrModalState.search || '').trim().toLowerCase();
+  if (!q) return list;
+  return list.filter(m => {
+    const meta = (typeof maintItemMeta === 'function' ? maintItemMeta(m) : '').toLowerCase();
+    return String(m.name || '').toLowerCase().includes(q) || meta.includes(q);
+  });
+}
+
+function matNutrModalSetInput(matId, field, val) {
+  if (!matId) return;
+  if (!matNutrModalState.inputs[matId]) matNutrModalState.inputs[matId] = { kcal: '', p: '', c: '', f: '' };
+  matNutrModalState.inputs[matId][field] = String(val || '');
+  if (matNutrModalState.errors[matId]) {
+    delete matNutrModalState.errors[matId];
+    const errEl = document.getElementById(`mnManualErr-${matId}`);
+    if (errEl) { errEl.textContent = ''; errEl.classList.add('hidden'); }
+    const rowEl = document.getElementById(`mnManualRow-${matId}`);
+    if (rowEl) { rowEl.classList.remove('border-rose-500/50'); rowEl.classList.add('border-border'); }
+  }
+}
+
+function matNutrModalRowHtml(m) {
+  const id = String(m.id);
+  const escId = invEsc(id);
+  const refUnit = m.baseUnit === 'ml' ? 'ml' : 'g';
+  const meta = typeof maintItemMeta === 'function' ? maintItemMeta(m) : '';
+  const unitMeta = meta ? `${meta} · je 100 ${refUnit}` : `je 100 ${refUnit}`;
+  const d = matNutrModalState.inputs[id] || { kcal: '', p: '', c: '', f: '' };
+  const err = String(matNutrModalState.errors[id] || '');
+  const inpCls = 'w-full bg-zinc-900 border border-border rounded-lg px-2 py-1.5 text-[11px] text-white placeholder-zinc-600 outline-none focus:border-cyan-500';
+  const bodyHtml = `
+    <div class="grid grid-cols-4 gap-1.5">
+      <input id="mnInKcal-${escId}" type="text" inputmode="decimal" value="${invEsc(d.kcal)}" placeholder="kcal"
+        oninput="matNutrModalSetInput('${escId}','kcal',this.value)"
+        onkeydown="if(event.key==='Enter'){event.preventDefault();matNutrSaveManual('${escId}');}"
+        class="${inpCls}" />
+      <input id="mnInP-${escId}" type="text" inputmode="decimal" value="${invEsc(d.p)}" placeholder="P (g)"
+        oninput="matNutrModalSetInput('${escId}','p',this.value)"
+        onkeydown="if(event.key==='Enter'){event.preventDefault();matNutrSaveManual('${escId}');}"
+        class="${inpCls}" />
+      <input id="mnInC-${escId}" type="text" inputmode="decimal" value="${invEsc(d.c)}" placeholder="KH (g)"
+        oninput="matNutrModalSetInput('${escId}','c',this.value)"
+        onkeydown="if(event.key==='Enter'){event.preventDefault();matNutrSaveManual('${escId}');}"
+        class="${inpCls}" />
+      <input id="mnInF-${escId}" type="text" inputmode="decimal" value="${invEsc(d.f)}" placeholder="F (g)"
+        oninput="matNutrModalSetInput('${escId}','f',this.value)"
+        onkeydown="if(event.key==='Enter'){event.preventDefault();matNutrSaveManual('${escId}');}"
+        class="${inpCls}" />
+    </div>
+    <div class="flex items-center gap-1.5">
+      <button type="button" onclick="matNutrSaveManual('${escId}')"
+        class="flex-1 py-1.5 px-2.5 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-zinc-950 text-[11px] font-semibold transition">Speichern</button>
+      <button type="button" onclick="matEanOpen('${escId}', { editNutr: true })"
+        class="shrink-0 py-1.5 px-2.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-border text-zinc-200 text-[11px] font-semibold transition">Bearbeiten</button>
+    </div>`;
+  return typeof maintManualCardHtml === 'function'
+    ? maintManualCardHtml({ rowId: `mnManualRow-${id}`, name: m.name, meta: unitMeta, err, errId: `mnManualErr-${id}`, bodyHtml })
+    : bodyHtml;
+}
+
+function matNutrModalSetSearch(val) {
+  matNutrModalState.search = String(val || '');
+  const src = matNutrMissing();
+  const filt = matNutrModalFilteredMissing();
+  if (typeof maintUpdateManualListDom === 'function') {
+    maintUpdateManualListDom('mnManual', src.length, filt.length, !!matNutrModalState.search.trim(), filt.map(matNutrModalRowHtml).join(''), 'Alle Lebensmittel haben bereits Nährwerte.');
+  }
+}
+
+async function matNutrSaveManual(matId) {
+  const m = matById(matId);
+  if (!m) return;
+  const val = id => String((document.getElementById(id) || {}).value || '').trim();
+  const kRaw = val(`mnInKcal-${matId}`);
+  const pRaw = val(`mnInP-${matId}`);
+  const cRaw = val(`mnInC-${matId}`);
+  const fRaw = val(`mnInF-${matId}`);
+  const setErr = msg => {
+    matNutrModalState.errors[matId] = msg;
+    const errEl = document.getElementById(`mnManualErr-${matId}`);
+    const rowEl = document.getElementById(`mnManualRow-${matId}`);
+    if (errEl) { errEl.textContent = msg; errEl.classList.remove('hidden'); }
+    if (rowEl) { rowEl.classList.remove('border-border'); rowEl.classList.add('border-rose-500/50'); }
+  };
+  if (!kRaw && !pRaw && !cRaw && !fRaw) {
+    setErr('Bitte mindestens einen Nährwert eingeben.');
+    return;
+  }
+  const kOpt = matParseOptNum(kRaw, 0);
+  const pOpt = matParseOptNum(pRaw, 1);
+  const cOpt = matParseOptNum(cRaw, 1);
+  const fOpt = matParseOptNum(fRaw, 1);
+  if (Number.isNaN(kOpt) || Number.isNaN(pOpt) || Number.isNaN(cOpt) || Number.isNaN(fOpt)) {
+    setErr('Bitte nur gültige positive Zahlen eingeben (z. B. 12,5).');
+    return;
+  }
+  let kcal100 = kOpt;
+  if (kcal100 === null && ((pOpt || 0) > 0 || (cOpt || 0) > 0 || (fOpt || 0) > 0)) {
+    kcal100 = Math.round((pOpt || 0) * 4 + (cOpt || 0) * 4 + (fOpt || 0) * 9);
+  }
+  if (!(kcal100 > 0) && !((pOpt || 0) > 0 || (cOpt || 0) > 0 || (fOpt || 0) > 0)) {
+    setErr('Bitte mindestens einen Wert > 0 eingeben.');
+    return;
+  }
+  matApplyNutrition(m, { kcal100: kcal100 ?? 0, p100: pOpt ?? 0, c100: cOpt ?? 0, f100: fOpt ?? 0 }, 'manuell');
+  if (typeof saveState === 'function') saveState();
+  if (typeof matMirrorSaveSingle === 'function' && typeof matMirrorEnabled === 'function' && matMirrorEnabled()) {
+    try { await matMirrorSaveSingle(m, { mode: 'update' }); } catch (e) {}
+  }
+  delete matNutrModalState.inputs[matId];
+  delete matNutrModalState.errors[matId];
+  matNutrModalState.manualSaved = (matNutrModalState.manualSaved || 0) + 1;
+  if (typeof render === 'function') render();
+  matNutrRenderModal();
+  if (typeof showToast === 'function') showToast(`✓ Nährwerte für „${m.name}“ gespeichert`);
+}
+
+function matNutrRenderModal() {
+  const st = matNutrModalState;
+  const missing = matNutrMissing();
+  const filtered = matNutrModalFilteredMissing();
+  const foundHtml = st.found.length ? `
+    <div class="rounded-2xl bg-emerald-500/10 border border-emerald-500/30 p-3 space-y-1.5">
+      <div class="flex items-center justify-between gap-2">
+        <span class="text-xs font-semibold text-emerald-200">Ergänzte Treffer (KI-Schätzung)</span>
+        <span class="text-[10px] font-semibold text-emerald-300">${st.found.length}</span>
+      </div>
+      <div class="space-y-1 max-h-[24vh] overflow-y-auto overscroll-contain pr-0.5">
+        ${st.found.map(f => `
+          <div class="flex items-center justify-between gap-2 text-[11px] bg-zinc-950/60 border border-border rounded-lg px-2.5 py-1.5">
+            <span class="text-white truncate">${invEsc(f.name)}</span>
+            <span class="text-zinc-400 shrink-0 tabular-nums">${Math.round(f.kcal100)} kcal · P ${f.p100} · KH ${f.c100} · F ${f.f100}</span>
+          </div>`).join('')}
+      </div>
+    </div>` : '';
+
+  const listHtml = filtered.length
+    ? filtered.map(matNutrModalRowHtml).join('')
+    : `<p class="text-[11px] text-zinc-500 text-center py-3">${missing.length ? 'Keine Artikel passend zum Filter gefunden.' : 'Alle Lebensmittel haben bereits Nährwerte.'}</p>`;
+
+  const manualSectionHtml = missing.length && typeof maintRenderManualSection === 'function'
+    ? maintRenderManualSection({
+        idPrefix: 'mnManual',
+        title: st.hasRun ? 'Nicht gefunden / Manuelle Pflege' : 'Alle Artikel ohne Nährwerte',
+        countText: st.search.trim() ? `${filtered.length} / ${missing.length}` : String(missing.length),
+        searchValue: st.search,
+        searchOninput: 'matNutrModalSetSearch(this.value)',
+        listHtml,
+        headerExtraHtml: !st.busy ? `<button type="button" onclick="matNutrFillRun(false)" class="text-[10px] font-semibold text-cyan-400 hover:text-cyan-300">${st.hasRun ? 'KI erneut' : 'KI starten'}</button>` : ''
+      })
+    : '';
+
+  const statusText = st.busy
+    ? 'KI-Schätzung läuft …'
+    : (!missing.length
+        ? 'Alle Lebensmittel-Stammsätze haben bereits Nährwerte.'
+        : (st.hasRun
+            ? `${st.found.length} ergänzt · ${missing.length} weiterhin ohne Nährwerte`
+            : `${missing.length} Artikel ohne Nährwerte`));
+
+  openModal(`
+    <div class="space-y-3">
+      <div class="flex items-start justify-between gap-2">
+        <div class="min-w-0">
+          <h3 class="text-base font-semibold text-white inline-flex items-center gap-2">${uiIcon('sparkles', 'w-4 h-4 text-cyan-400')}<span>Fehlende Nährwerte</span></h3>
+          <p class="text-[11px] text-zinc-400">Ergänzte KI-Vorschläge und offene Artikel zur direkten manuellen Nachpflege (je 100 g / 100 ml).</p>
+        </div>
+        <button type="button" onclick="closeModal()" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
+      </div>
+      ${st.errBanner ? `<div class="rounded-xl bg-amber-500/10 border border-amber-500/35 px-3 py-2 text-[11px] text-amber-200">${invEsc(st.errBanner)}</div>` : ''}
+      <div class="text-[11px] text-zinc-400">${invEsc(statusText)}${st.manualSaved > 0 ? ` <span class="text-emerald-300 font-semibold">· ${st.manualSaved} manuell gespeichert</span>` : ''}</div>
+      ${foundHtml}
+      ${st.hasRun && !st.found.length && missing.length ? `<div class="rounded-xl bg-zinc-900/70 border border-border px-3 py-2 text-[11px] text-zinc-400">Keine Nährwerte per KI ermittelt – unten manuell nachtragen oder einzeln bearbeiten.</div>` : ''}
+      ${manualSectionHtml}
+      <div class="flex gap-2">
+        ${!st.busy && missing.length ? `<button type="button" onclick="matNutrFillRun(false)" class="flex-1 py-2.5 rounded-2xl bg-zinc-800 hover:bg-zinc-700 border border-border text-zinc-200 text-xs font-semibold">KI-Ergänzung starten</button>` : ''}
+        <button type="button" onclick="closeModal()" class="flex-1 py-2.5 rounded-2xl bg-cyan-500 hover:bg-cyan-400 text-zinc-950 font-semibold text-xs">Schließen</button>
+      </div>
+    </div>`);
+}
+
 async function matNutrFillRun(silent = false) {
   if (matNutrBusy || typeof invAiNutritionBatch !== 'function') return 0;
-  if (typeof navigator !== 'undefined' && navigator.onLine === false) return 0;
   const lsKey = typeof GEMINI_KEY_STORAGE === 'string' ? GEMINI_KEY_STORAGE : 'fuel_and_flow_gemini_key';
   const hasKey = Boolean((localStorage.getItem(lsKey) || '').trim());
   const all = matNutrMissing();
@@ -2868,23 +3075,41 @@ async function matNutrFillRun(silent = false) {
     ? all.filter(m => (Date.now() - (Number(m.nutrAiTried) || 0)) > 7 * 86400000).slice(0, 30)
     : all;
   if (!todo.length) {
-    if (!silent && typeof showToast === 'function') showToast(typeof t === 'function' ? t('mat.nutrAllPresent') : 'Alle Lebensmittel-Stammsätze haben bereits Nährwerte.');
+    if (!silent) {
+      matNutrModalState = { busy: false, search: '', found: [], inputs: {}, errors: {}, errBanner: '', manualSaved: 0, hasRun: true };
+      matNutrRenderModal();
+    }
+    return 0;
+  }
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    if (!silent) {
+      matNutrModalState = { busy: false, search: '', found: [], inputs: {}, errors: {}, errBanner: 'Offline – Nährwerte können unten direkt manuell gepflegt werden.', manualSaved: 0, hasRun: true };
+      matNutrRenderModal();
+    }
     return 0;
   }
   if (!hasKey) {
-    if (!silent && typeof showToast === 'function') showToast(typeof t === 'function' ? t('mat.apiKeyMissing') : 'Gemini API-Key fehlt.');
+    if (!silent) {
+      matNutrModalState = { busy: false, search: '', found: [], inputs: {}, errors: {}, errBanner: 'Gemini API-Key fehlt – unten kannst du Nährwerte direkt manuell eintragen oder bearbeiten.', manualSaved: 0, hasRun: true };
+      matNutrRenderModal();
+    }
     return 0;
   }
   matNutrBusy = true;
-  if (!silent && typeof render === 'function') render();
-  let count = 0;
+  if (!silent) {
+    matNutrModalState = { busy: true, search: matNutrModalState.search || '', found: [], inputs: matNutrModalState.inputs || {}, errors: {}, errBanner: '', manualSaved: matNutrModalState.manualSaved || 0, hasRun: true };
+    matNutrRenderModal();
+    if (typeof render === 'function') render();
+  }
+  const foundList = [];
+  let errBanner = '';
   try {
     const nowMs = Date.now();
     const nowIso = new Date().toISOString();
     todo.forEach(m => { m.nutrAiTried = nowMs; });
     const est = await invAiNutritionBatch(todo.map(m => m.name));
     todo.forEach(m => {
-      const r = est[m.name];
+      const r = est && est[m.name];
       if (!r || !(Number(r.kcal100) > 0) || matHasMacros(m)) return;
       m.macrosPerYield = matMacros(r);
       m.macrosEst = true;
@@ -2893,22 +3118,26 @@ async function matNutrFillRun(silent = false) {
       if (it && !it.nutr && !it.nonFood && typeof invSetEstNutr === 'function') {
         invSetEstNutr(it, r, typeof t === 'function' ? t('mat.aiEstSrc') : 'KI-Schätzung (Gemini)', 0.45);
       }
-      count++;
+      foundList.push({ id: m.id, name: m.name, kcal100: Number(r.kcal100) || 0, p100: Number(r.p100) || 0, c100: Number(r.c100) || 0, f100: Number(r.f100) || 0 });
     });
-    if (count || todo.length) {
+    if (foundList.length || todo.length) {
       if (typeof matSyncRecipes === 'function') matSyncRecipes();
       if (typeof saveState === 'function') saveState();
     }
   } catch (e) {
-    if (!silent && typeof showToast === 'function') showToast(e && e.message ? e.message : (typeof t === 'function' ? t('mat.aiEstFail') : 'KI-Schätzung fehlgeschlagen'));
+    errBanner = e && e.message ? e.message : (typeof t === 'function' ? t('mat.aiEstFail') : 'KI-Schätzung fehlgeschlagen');
   } finally {
     matNutrBusy = false;
   }
   if (typeof render === 'function') render();
-  if (!silent && typeof showToast === 'function') {
-    showToast(count ? (count === 1 ? (typeof t === 'function' ? t('mat.aiFilled1') : '✨ Nährwerte für 1 Stammsatz per KI ergänzt') : (typeof t === 'function' ? t('mat.aiFilledN', { n: count }) : `✨ Nährwerte für ${count} Stammsätze per KI ergänzt`)) : (typeof t === 'function' ? t('mat.aiFilledNone') : 'Keine Nährwerte per KI ermittelt'));
+  if (!silent) {
+    matNutrModalState.busy = false;
+    matNutrModalState.found = foundList;
+    matNutrModalState.errBanner = errBanner;
+    matNutrModalState.hasRun = true;
+    matNutrRenderModal();
   }
-  return count;
+  return foundList.length;
 }
 
 // ---------- RÜCKWIRKENDE NÄHRWERT-AKTUALISIERUNG (Verzehre & direkte Rezepte/BOM) ----------

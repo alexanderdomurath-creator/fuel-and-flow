@@ -5,7 +5,21 @@
 // =====================================================================
 
 const ME_BATCH_LIMIT = 15;
-let meState = { busy: false, abort: null, done: 0, total: 0, rows: [], picked: {}, err: '' };
+let meState = {
+  busy: false,
+  abort: null,
+  done: 0,
+  total: 0,
+  rows: [],
+  picked: {},
+  err: '',
+  showAllMissing: false,
+  manualSearch: '',
+  manualInputs: {},
+  manualErrors: {},
+  manualSaving: {},
+  manualSaved: 0
+};
 
 function matEanMissing() {
   matEnsureState();
@@ -28,6 +42,25 @@ function matEanBatchClose() {
   if (meState.abort) { try { meState.abort.abort(); } catch (e) {} meState.abort = null; }
   meState.busy = false;
   closeModal();
+}
+
+function meResetState(extra = {}) {
+  meState = {
+    busy: false,
+    abort: null,
+    done: 0,
+    total: 0,
+    rows: [],
+    picked: {},
+    err: '',
+    showAllMissing: false,
+    manualSearch: '',
+    manualInputs: {},
+    manualErrors: {},
+    manualSaving: {},
+    manualSaved: 0,
+    ...extra
+  };
 }
 
 function meNormalizeBrand(raw) {
@@ -92,9 +125,15 @@ async function meLookupMaterial(m, usedEans, signal) {
 
 function matEanOpenBatch() {
   if (meState.abort) { try { meState.abort.abort(); } catch (e) {} }
-  meState = { busy: false, abort: null, done: 0, total: 0, rows: [], picked: {}, err: '' };
+  meResetState();
   meRenderModal();
   meRunSearch();
+}
+
+function matEanOpenManual() {
+  if (meState.abort) { try { meState.abort.abort(); } catch (e) {} }
+  meResetState({ showAllMissing: true });
+  meRenderModal();
 }
 
 async function meRunSearch() {
@@ -104,7 +143,18 @@ async function meRunSearch() {
   const slice = missing.slice(0, ME_BATCH_LIMIT);
   const usedEans = new Set((state.materials || []).map(x => x && x.barcode).filter(Boolean));
   const abort = new AbortController();
-  meState = { busy: true, abort, done: 0, total: slice.length, rows: [], picked: {}, err: '' };
+  meResetState({
+    busy: true,
+    abort,
+    done: 0,
+    total: slice.length,
+    showAllMissing: meState.showAllMissing,
+    manualSearch: meState.manualSearch,
+    manualInputs: meState.manualInputs || {},
+    manualErrors: {},
+    manualSaving: {},
+    manualSaved: meState.manualSaved || 0
+  });
   meRenderModal();
 
   try {
@@ -161,8 +211,13 @@ function meApplyPicked() {
       skipped++;
       return;
     }
-    m.barcode = code;
-    m.updatedAt = now;
+    if (typeof matAddEan === 'function') {
+      const res = matAddEan(id, code);
+      if (!res || !res.ok) { skipped++; return; }
+    } else {
+      m.barcode = code;
+      m.updatedAt = now;
+    }
     used.set(code, id);
     saved++;
   });
@@ -177,11 +232,215 @@ function meApplyPicked() {
   }
 }
 
+function meFormatMeta(m) {
+  if (typeof maintItemMeta === 'function') return maintItemMeta(m);
+  if (!m) return '';
+  const it = typeof matInvItem === 'function' ? matInvItem(m) : null;
+  const parts = [];
+  const artNo = typeof matFormatArticleNo === 'function' ? matFormatArticleNo(m) : '–';
+  if (artNo && artNo !== '–') parts.push(`#${artNo}`);
+  if (m.brand) parts.push(String(m.brand).trim());
+  if (it && Number(it.currentGrams) > 0 && typeof invFmtStock === 'function') parts.push(invFmtStock(it));
+  return parts.join(' · ');
+}
+
+function meManualSourceMaterials() {
+  if (meState.showAllMissing) {
+    return matEanMissing();
+  }
+  return meState.rows
+    .filter(r => r && r.m && (!Array.isArray(r.cands) || r.cands.length === 0) && !r.m.barcode)
+    .map(r => r.m);
+}
+
+function meFilteredManualMaterials(list) {
+  const q = String(meState.manualSearch || '').trim().toLowerCase();
+  if (!q) return list;
+  return list.filter(m => {
+    const meta = meFormatMeta(m).toLowerCase();
+    const name = String(m.name || '').toLowerCase();
+    return name.includes(q) || meta.includes(q);
+  });
+}
+
+function meManualRowHtml(m) {
+  if (!m || !m.id) return '';
+  const id = String(m.id);
+  const escId = invEsc(id);
+  const meta = meFormatMeta(m);
+  const curVal = String(meState.manualInputs[id] || '');
+  const err = String(meState.manualErrors[id] || '');
+  const saving = !!meState.manualSaving[id];
+  const bodyHtml = `
+      <div class="flex items-center gap-1.5">
+        <input id="meManualInput-${escId}" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off"
+          value="${invEsc(curVal)}"
+          placeholder="${typeof t === 'function' ? t('mat.eanPh') : 'EAN-8 / EAN-13'}"
+          oninput="meSetManualInput('${escId}', this.value)"
+          onkeydown="if(event.key==='Enter'){event.preventDefault();meSaveManualEan('${escId}');}"
+          ${saving ? 'disabled' : ''}
+          class="min-w-0 flex-1 bg-zinc-900 border ${err ? 'border-rose-500/60' : 'border-border'} rounded-lg px-2.5 py-1.5 text-xs font-mono text-white placeholder-zinc-500 outline-none focus:border-cyan-500 disabled:opacity-50" />
+        <button type="button" onclick="meSaveManualEan('${escId}')" ${saving ? 'disabled' : ''}
+          class="shrink-0 px-3 py-1.5 rounded-lg bg-cyan-500 hover:bg-cyan-400 disabled:opacity-50 disabled:cursor-not-allowed text-zinc-950 text-[11px] font-semibold transition">${saving ? '…' : 'Speichern'}</button>
+        <button type="button" onclick="matEanOpen('${escId}')" title="Artikel bearbeiten"
+          class="shrink-0 px-2.5 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-border text-zinc-200 text-[11px] font-semibold transition">✎</button>
+      </div>`;
+  if (typeof maintManualCardHtml === 'function') {
+    return maintManualCardHtml({ rowId: `meManualRow-${id}`, name: m.name || '', meta, err, errId: `meManualErr-${id}`, bodyHtml });
+  }
+  return `<div id="meManualRow-${escId}" class="rounded-xl bg-zinc-950/70 border ${err ? 'border-rose-500/50' : 'border-border'} p-2.5 space-y-1.5">${bodyHtml}</div>`;
+}
+
+function meSetManualInput(matId, rawVal) {
+  if (!matId) return;
+  const cleaned = String(rawVal || '').replace(/\D/g, '');
+  meState.manualInputs[matId] = cleaned;
+  const inp = document.getElementById(`meManualInput-${matId}`);
+  if (inp && inp.value !== cleaned) inp.value = cleaned;
+  if (meState.manualErrors[matId]) {
+    delete meState.manualErrors[matId];
+    const errEl = document.getElementById(`meManualErr-${matId}`);
+    if (errEl) { errEl.textContent = ''; errEl.classList.add('hidden'); }
+    const rowEl = document.getElementById(`meManualRow-${matId}`);
+    if (rowEl) { rowEl.classList.remove('border-rose-500/50'); rowEl.classList.add('border-border'); }
+    if (inp) { inp.classList.remove('border-rose-500/60'); inp.classList.add('border-border'); }
+  }
+}
+
+function meRefreshManualList() {
+  const source = meManualSourceMaterials();
+  const filtered = meFilteredManualMaterials(source);
+  const html = filtered.map(meManualRowHtml).join('');
+  if (typeof maintUpdateManualListDom === 'function') {
+    maintUpdateManualListDom('meManual', source.length, filtered.length, !!meState.manualSearch.trim(), html);
+    return;
+  }
+  const listEl = document.getElementById('meManualList');
+  if (listEl) listEl.innerHTML = html;
+}
+
+function meSetManualSearch(val) {
+  meState.manualSearch = String(val || '');
+  meRefreshManualList();
+}
+
+function meToggleShowAllMissing() {
+  meState.showAllMissing = !meState.showAllMissing;
+  meRenderModal();
+}
+
+function meSetRowError(matId, msg) {
+  meState.manualErrors[matId] = msg;
+  const errEl = document.getElementById(`meManualErr-${matId}`);
+  const rowEl = document.getElementById(`meManualRow-${matId}`);
+  const inp = document.getElementById(`meManualInput-${matId}`);
+  if (errEl) { errEl.textContent = msg; errEl.classList.remove('hidden'); }
+  if (rowEl) { rowEl.classList.remove('border-border'); rowEl.classList.add('border-rose-500/50'); }
+  if (inp) { inp.classList.remove('border-border'); inp.classList.add('border-rose-500/60'); }
+}
+
+async function meSaveManualEan(matId) {
+  if (!matId || meState.manualSaving[matId]) return;
+  const m = typeof matById === 'function' ? matById(matId) : null;
+  if (!m) return;
+  const inp = document.getElementById(`meManualInput-${matId}`);
+  const raw = String(inp ? inp.value : (meState.manualInputs[matId] || '')).trim();
+  if (!raw) {
+    meSetRowError(matId, 'Bitte eine EAN eingeben.');
+    if (inp) inp.focus();
+    return;
+  }
+  if (!/^\d+$/.test(raw)) {
+    meSetRowError(matId, 'Bitte nur Ziffern eingeben.');
+    if (inp) inp.focus();
+    return;
+  }
+  const code = typeof matEanClean === 'function' ? matEanClean(raw) : raw.replace(/\D/g, '');
+  if (typeof matEanValid === 'function' && !matEanValid(code)) {
+    meSetRowError(matId, 'Ungültige EAN (Länge 8/12/13/14 oder Prüfziffer stimmt nicht).');
+    if (inp) inp.focus();
+    return;
+  }
+  const owner = typeof matFindBarcodeOwner === 'function'
+    ? matFindBarcodeOwner(code, matId)
+    : (typeof matByBarcode === 'function' ? matByBarcode(code) : null);
+  if (owner && owner.id !== matId) {
+    meSetRowError(matId, `EAN gehört bereits zu „${owner.name}“.`);
+    if (inp) inp.focus();
+    return;
+  }
+
+  meState.manualSaving[matId] = true;
+  meRenderModal();
+
+  try {
+    let added = false;
+    if (typeof matAddEan === 'function') {
+      const res = matAddEan(matId, code);
+      if (!res || !res.ok) {
+        delete meState.manualSaving[matId];
+        meSetRowError(matId, (res && res.reason) || 'EAN konnte nicht gespeichert werden.');
+        meRenderModal();
+        return;
+      }
+      added = true;
+    } else {
+      m.barcode = code;
+      m.updatedAt = new Date().toISOString();
+      added = true;
+    }
+
+    if (typeof saveState === 'function') saveState();
+
+    let syncQueued = false;
+    if (typeof matMirrorSaveSingle === 'function' && typeof matMirrorEnabled === 'function' && matMirrorEnabled()) {
+      const syncRes = await matMirrorSaveSingle(m, { mode: 'update' });
+      if (syncRes && (syncRes.hardError || syncRes.isUniqueViolation)) {
+        if (added && typeof matRemoveEan === 'function') matRemoveEan(matId, code);
+        else m.barcode = null;
+        if (typeof saveState === 'function') saveState();
+        delete meState.manualSaving[matId];
+        const msg = syncRes.userMessage || (typeof matMirrorFormat23505Message === 'function'
+          ? matMirrorFormat23505Message(syncRes, m)
+          : `Speichern in Supabase blockiert: ${syncRes.details || syncRes.error || 'Fehler'}`);
+        meState.manualErrors[matId] = msg;
+        meRenderModal();
+        if (typeof showToast === 'function') showToast(msg);
+        return;
+      }
+      if (syncRes && syncRes.queued) syncQueued = true;
+    }
+
+    delete meState.manualSaving[matId];
+    delete meState.manualInputs[matId];
+    delete meState.manualErrors[matId];
+    delete meState.picked[matId];
+    meState.rows = meState.rows.filter(r => !(r && r.m && r.m.id === matId));
+    meState.manualSaved = (meState.manualSaved || 0) + 1;
+
+    if (typeof render === 'function') render();
+    meRenderModal();
+    if (typeof showToast === 'function') {
+      showToast(syncQueued
+        ? `✓ EAN ${code} lokal gespeichert (Ausstehend)`
+        : `✓ EAN ${code} für „${m.name}“ gespeichert`);
+    }
+  } catch (err) {
+    delete meState.manualSaving[matId];
+    meState.manualErrors[matId] = 'Speichern fehlgeschlagen – bitte erneut versuchen.';
+    meRenderModal();
+  }
+}
+
 function meRenderModal() {
   const missingTotal = matEanMissing().length;
   const pickCount = Object.keys(meState.picked).length;
   const withHits = meState.rows.filter(r => r.cands.length > 0);
-  const noHitsCount = meState.rows.length - withHits.length;
+  const noHitsRows = meState.rows.filter(r => !r.cands.length && r.m && !r.m.barcode);
+  const noHitsCount = noHitsRows.length;
+  const manualSource = meManualSourceMaterials();
+  const manualFiltered = meFilteredManualMaterials(manualSource);
+  const showManualSection = missingTotal > 0 && (meState.showAllMissing || noHitsCount > 0 || (!meState.busy && meState.rows.length > 0 && !withHits.length) || (!meState.busy && !meState.rows.length));
 
   const cardsHtml = withHits.map(({ m, cands }) => {
     const cur = meState.picked[m.id] || '';
@@ -211,11 +470,36 @@ function meRenderModal() {
       </div>`;
   }).join('');
 
+  const manualListHtml = manualFiltered.length
+    ? manualFiltered.map(meManualRowHtml).join('')
+    : `<p class="text-[11px] text-zinc-500 text-center py-3">${manualSource.length ? 'Keine Artikel passend zum Filter gefunden.' : 'Keine offenen Artikel in dieser Ansicht.'}</p>`;
+
+  const manualSectionHtml = showManualSection ? maintRenderManualSection({
+    idPrefix: 'meManual',
+    title: meState.showAllMissing ? 'Alle Artikel ohne EAN' : 'Nicht gefunden / Manuell nachtragen',
+    countText: meState.manualSearch.trim() ? `${manualFiltered.length} / ${manualSource.length}` : String(manualSource.length),
+    toggleLabel: missingTotal > 0 ? (meState.showAllMissing ? (noHitsCount ? `Nur Batch ohne Treffer (${noHitsCount})` : 'Nur Batch-Ergebnis') : `Alle ohne EAN (${missingTotal})`) : '',
+    toggleOnclick: missingTotal > 0 ? 'meToggleShowAllMissing()' : '',
+    searchValue: meState.manualSearch || '',
+    searchOninput: 'meSetManualSearch(this.value)',
+    listHtml: manualListHtml
+  }) : '';
+
+  const showAllToggleInline = !showManualSection && missingTotal > 0 && !meState.busy
+    ? `<div class="flex justify-end"><button type="button" onclick="meToggleShowAllMissing()" class="text-[11px] font-semibold text-cyan-400 hover:text-cyan-300 transition">Alle ${missingTotal} Artikel ohne EAN manuell anzeigen</button></div>`
+    : '';
+
   const statusLine = meState.busy
     ? (typeof t === 'function' ? t('mean.progress', { done: meState.done, total: meState.total }) : `Suche läuft: ${meState.done} / ${meState.total} Artikel geprüft …`)
     : (missingTotal === 0
         ? (typeof t === 'function' ? t('mean.allHaveEan') : 'Alle Rohwaren haben bereits eine EAN.')
-        : (typeof t === 'function' ? t('mean.hitsSummary', { hits: withHits.length, none: noHitsCount ? t('mean.noHitsSuffix', { n: noHitsCount }) : '', more: missingTotal > meState.total ? t('mean.moreSuffix', { n: missingTotal }) : '' }) : `${withHits.length} Artikel mit Treffern${noHitsCount ? ` · ${noHitsCount} ohne Treffer` : ''}${missingTotal > meState.total ? ` (${missingTotal} insgesamt ohne EAN)` : ''}`));
+        : (meState.total > 0
+            ? (typeof t === 'function' ? t('mean.hitsSummary', { hits: withHits.length, none: noHitsCount ? t('mean.noHitsSuffix', { n: noHitsCount }) : '', more: missingTotal > meState.total ? t('mean.moreSuffix', { n: missingTotal }) : '' }) : `${withHits.length} Artikel mit Treffern${noHitsCount ? ` · ${noHitsCount} ohne Treffer` : ''}${missingTotal > meState.total ? ` (${missingTotal} insgesamt ohne EAN)` : ''}`)
+            : `${missingTotal} Artikel ohne EAN`));
+
+  const savedHint = meState.manualSaved > 0
+    ? `<span class="text-emerald-300 font-semibold">· ${meState.manualSaved} manuell gespeichert</span>`
+    : '';
 
   openModal(`
     <div class="space-y-3">
@@ -227,19 +511,32 @@ function meRenderModal() {
         <button type="button" onclick="matEanBatchClose()" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
       </div>
       ${meState.err ? `<div class="text-[11px] text-cyan-300">${invEsc(meState.err)}</div>` : ''}
-      <div class="text-[11px] text-zinc-400">${invEsc(statusLine)}</div>
-      ${!meState.busy && withHits.length ? `
-        <div class="flex gap-2">
-          <button type="button" onclick="mePickFirstAll()" class="flex-1 py-1.5 px-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-border text-zinc-200 text-[11px] font-semibold transition">${typeof t === 'function' ? t('mean.pickFirstAll') : 'Ersten Treffer für alle wählen'}</button>
-          <button type="button" onclick="meClearPicked()" ${!pickCount ? 'disabled' : ''} class="py-1.5 px-2.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-300 disabled:opacity-40 disabled:cursor-not-allowed text-[11px] font-semibold transition">${typeof t === 'function' ? t('mean.clearPicked') : 'Auswahl leeren'}</button>
-        </div>` : ''}
-      <div class="space-y-2 max-h-[50vh] overflow-y-auto pr-0.5">
-        ${cardsHtml || (!meState.busy && meState.rows.length ? `<p class="text-xs text-zinc-500 text-center py-4">${typeof t === 'function' ? t('mean.noHitsEmpty') : 'Keine passenden EAN-Treffer gefunden.'}</p>` : '')}
+      <div class="flex items-center justify-between gap-2 flex-wrap text-[11px] text-zinc-400">
+        <span>${invEsc(statusLine)} ${savedHint}</span>
+        ${!meState.busy && missingTotal > 0 && !meState.total ? `<button type="button" onclick="meRunSearch()" class="text-cyan-400 hover:text-cyan-300 font-semibold">Batch starten</button>` : ''}
       </div>
-      <div class="flex gap-2">
+      ${!meState.busy && withHits.length ? `
+        <div class="space-y-2">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-xs font-semibold text-white">Treffer</span>
+            <span class="text-[10px] text-zinc-400">${withHits.length} Artikel</span>
+          </div>
+          <div class="flex gap-2">
+            <button type="button" onclick="mePickFirstAll()" class="flex-1 py-1.5 px-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-border text-zinc-200 text-[11px] font-semibold transition">${typeof t === 'function' ? t('mean.pickFirstAll') : 'Ersten Treffer für alle wählen'}</button>
+            <button type="button" onclick="meClearPicked()" ${!pickCount ? 'disabled' : ''} class="py-1.5 px-2.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-300 disabled:opacity-40 disabled:cursor-not-allowed text-[11px] font-semibold transition">${typeof t === 'function' ? t('mean.clearPicked') : 'Auswahl leeren'}</button>
+          </div>
+          <div class="space-y-2 max-h-[34vh] overflow-y-auto overscroll-contain pr-0.5">
+            ${cardsHtml}
+          </div>
+        </div>` : (!meState.busy && meState.rows.length > 0 && !withHits.length ? `<div class="rounded-xl bg-zinc-900/70 border border-border px-3 py-2 text-[11px] text-zinc-400">${typeof t === 'function' ? t('mean.noHitsEmpty') : 'Keine passenden EAN-Treffer gefunden.'}</div>` : '')}
+      ${showAllToggleInline}
+      ${manualSectionHtml}
+      <div class="flex gap-2 pt-0.5">
         ${meState.busy
           ? `<button type="button" onclick="matEanBatchClose()" class="w-full py-2.5 rounded-2xl bg-zinc-800 hover:bg-zinc-700 border border-border text-zinc-200 text-xs font-semibold">${typeof t === 'function' ? t('mean.cancel') : 'Abbrechen'}</button>`
-          : `<button type="button" onclick="meApplyPicked()" ${!pickCount ? 'disabled' : ''} class="flex-1 py-2.5 rounded-2xl bg-cyan-500 hover:bg-cyan-400 disabled:opacity-40 disabled:cursor-not-allowed text-zinc-950 font-semibold text-xs">${typeof t === 'function' ? t('mean.applyPicked', { n: pickCount }) : `✓ ${pickCount} EAN${pickCount === 1 ? '' : 's'} übernehmen`}</button>`}
+          : (pickCount > 0
+              ? `<button type="button" onclick="meApplyPicked()" class="flex-1 py-2.5 rounded-2xl bg-cyan-500 hover:bg-cyan-400 text-zinc-950 font-semibold text-xs">${typeof t === 'function' ? t('mean.applyPicked', { n: pickCount }) : `✓ ${pickCount} EAN${pickCount === 1 ? '' : 's'} übernehmen`}</button>`
+              : `<button type="button" onclick="matEanBatchClose()" class="flex-1 py-2.5 rounded-2xl bg-zinc-800 hover:bg-zinc-700 border border-border text-zinc-200 font-semibold text-xs">Schließen</button>`)}
       </div>
     </div>`);
 }

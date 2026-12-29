@@ -362,9 +362,12 @@ function mdSideHtml(m) {
   const it = matInvItem(m);
   const stock = it ? Number(it.currentGrams) || 0 : 0;
   const x = m.macrosPerYield || {};
-  return `<div class="min-w-0">
-    <div class="text-xs font-semibold text-white truncate">${invEsc(m.name)}</div>
-    <div class="text-[10px] text-zinc-500">${m.barcode ? 'EAN ' + invEsc(m.barcode) : (typeof t === 'function' ? t('md.noEan') : 'keine EAN')} · ${stock > 0 ? invFmtGrams(stock, matUnitLabel(m.baseUnit)) : (typeof t === 'function' ? t('md.noStock') : 'kein Bestand')}${matHasMacros(m) ? ` · ${Math.round(x.kcal)} kcal/${m.yieldQuantity}` : ` · ${typeof t === 'function' ? t('md.noMacros') : 'keine Nährwerte'}`}</div>
+  return `<div class="min-w-0 flex items-center justify-between gap-2">
+    <div class="min-w-0 flex-1">
+      <div class="text-xs font-semibold text-white truncate">${invEsc(m.name)}</div>
+      <div class="text-[10px] text-zinc-500 truncate">${m.barcode ? 'EAN ' + invEsc(m.barcode) : (typeof t === 'function' ? t('md.noEan') : 'keine EAN')} · ${stock > 0 ? invFmtGrams(stock, matUnitLabel(m.baseUnit)) : (typeof t === 'function' ? t('md.noStock') : 'kein Bestand')}${matHasMacros(m) ? ` · ${Math.round(x.kcal)} kcal/${m.yieldQuantity}` : ` · ${typeof t === 'function' ? t('md.noMacros') : 'keine Nährwerte'}`}</div>
+    </div>
+    ${typeof matEanOpen === 'function' ? `<button type="button" onclick="matEanOpen('${invEsc(m.id)}')" title="Stammsatz bearbeiten" class="shrink-0 px-2 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-border text-zinc-300 text-[10px] font-semibold">✎</button>` : ''}
   </div>`;
 }
 
