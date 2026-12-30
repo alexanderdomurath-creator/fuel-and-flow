@@ -1593,6 +1593,9 @@ function matDirRows() {
 
 function matDirRowsHtml() {
   const rows = matDirRows();
+  if (typeof requestAnimationFrame === 'function' && typeof pantryColSyncLayout === 'function') {
+    requestAnimationFrame(() => pantryColSyncLayout('items'));
+  }
   if (matDirFilter === 'trash') {
     if (!rows.length) return `<p class="text-sm text-zinc-500 text-center py-8">${typeof t === 'function' ? t('mat.trashEmpty') : 'Der Papierkorb ist leer.'}</p>`;
     return `
@@ -1928,6 +1931,7 @@ function matDirRefresh() {
   if (cnt) cnt.textContent = matDirCountText();
   const btn = document.getElementById('matDirClearBtn');
   if (btn) btn.classList.toggle('hidden', !String(matDirQ || '').trim());
+  if (typeof pantryColSyncLayout === 'function') pantryColSyncLayout('items');
 }
 
 function matDirCountText() {
@@ -2020,14 +2024,14 @@ function matRenderDirectory() {
       ${matDirFilter === 'noprice' && typeof matPriceBatchOpen === 'function' ? `<button type="button" onclick="matPriceBatchOpen()" class="w-full min-h-[42px] py-2.5 px-4 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/35 text-cyan-300 text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition">${uiIcon('euro', 'w-4 h-4')}<span>${typeof t === 'function' ? t('mat.btnMassValuation') : 'KI-Preisermittlung &amp; Plausibilität (Massenfunktion)'}</span></button>` : ''}
       <div id="matDirCount" class="text-xs text-slate-400 px-1">${matDirCountText()}</div>
       <div class="w-full lg:rounded-xl lg:bg-zinc-900/60 lg:border lg:border-border lg:overflow-x-auto">
-        <div class="lg:min-w-full lg:w-max">
+        <div id="pantryTable_items" class="pantry-col-table lg:min-w-full lg:w-max">
           <div id="matDirHeaderHost">${typeof pantryColHeaderHtml === 'function' ? pantryColHeaderHtml('items') : `
           <div class="hidden lg:grid grid-cols-[minmax(0,1fr)_140px_120px_120px_120px_28px] gap-4 items-center text-xs uppercase tracking-wider text-slate-400 border-b border-white/10 py-2.5 px-4 bg-white/[0.02]">
-            <div>Artikel / Material</div>
-            <div>Kategorie</div>
-            <div class="text-right">Bestand</div>
-            <div class="text-right">Ø-Preis</div>
-            <div class="text-right">Gesamtwert</div>
+            <div class="whitespace-nowrap">Artikel / Material</div>
+            <div class="whitespace-nowrap">Kategorie</div>
+            <div class="text-right whitespace-nowrap">Bestand</div>
+            <div class="text-right whitespace-nowrap">Ø-Preis</div>
+            <div class="text-right whitespace-nowrap">Gesamtwert</div>
             <div></div>
           </div>`}</div>
           <div id="matDirList" class="space-y-2.5 lg:space-y-0">${matDirRowsHtml()}</div>

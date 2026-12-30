@@ -565,6 +565,7 @@ function invDocRefresh(withChips) {
   if (btn) btn.classList.toggle('hidden', !String(invDocQ || '').trim());
   const el = document.getElementById('invDocList');
   if (el) el.innerHTML = invDocRowsHtml();
+  if (typeof pantryColSyncLayout === 'function') pantryColSyncLayout('docs');
 }
 
 function invDocMatches(d) {
@@ -919,9 +920,12 @@ function invDocRowsHtml() {
   invDocAutoOpenId = null;
   const more = list.length > shown.length
     ? `<button type="button" onclick="invDocLimit += 40; invDocRefresh()" class="w-full min-h-[42px] py-2.5 rounded-xl bg-card hover:bg-cardHover border border-border text-xs font-semibold text-sky-300 transition lg:rounded-t-none lg:border-x-0 lg:border-b-0">${typeof t === 'function' ? t('bl.showMore', { next: Math.min(40, list.length - shown.length), left: list.length - shown.length }) : `Weitere ${Math.min(40, list.length - shown.length)} anzeigen (${list.length - shown.length} übrig)`}</button>` : '';
+  if (typeof requestAnimationFrame === 'function' && typeof pantryColSyncLayout === 'function') {
+    requestAnimationFrame(() => pantryColSyncLayout('docs'));
+  }
   return `
     <div class="w-full lg:rounded-xl lg:bg-zinc-900/60 lg:border lg:border-border lg:overflow-x-auto">
-      <div class="lg:min-w-full lg:w-max">
+      <div id="pantryTable_docs" class="pantry-col-table lg:min-w-full lg:w-max">
         ${typeof pantryColHeaderHtml === 'function' ? pantryColHeaderHtml('docs') : `
         <div class="hidden lg:grid grid-cols-[110px_135px_minmax(0,1fr)_80px_120px_28px] gap-4 items-center text-xs uppercase tracking-wider text-slate-400 border-b border-white/10 py-2.5 px-4 bg-white/[0.02]">
           <div>Datum</div>

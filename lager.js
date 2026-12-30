@@ -3390,6 +3390,13 @@ const PANTRY_COL_STORAGE_KEYS = {
   items: 'fuel_and_flow_pantry_cols_items_v1',
   docs: 'fuel_and_flow_pantry_cols_docs_v1'
 };
+const PANTRY_COL_WIDTH_STORAGE_KEYS = {
+  items: 'fuel_and_flow_pantry_col_widths_items_v1',
+  docs: 'fuel_and_flow_pantry_col_widths_docs_v1'
+};
+const _pantryColLiveWidths = { items: {}, docs: {} };
+let _pantryColMeasureCanvas = null;
+let _pantryColSuppressClickUntil = 0;
 
 const _pcDash = () => '<span class="text-slate-500">—</span>';
 
@@ -4271,19 +4278,267 @@ function pantryColIsCustomized(view) {
   return defs.some(c => !c.locked && Boolean(map[c.key]) !== Boolean(c.defaultVisible));
 }
 
-function pantryColGridTemplate(view) {
+function pantryColResizeMinWidth(def) {
+  if (!def) return 68;
+  if (def.resizeMinWidth) return def.resizeMinWidth;
+  if (def.key === 'name' || def.key === 'text') return 120;
+  return 68;
+}
+
+function pantryColWidthLoad(view) {
+  const out = {};
+  const storageKey = PANTRY_COL_WIDTH_STORAGE_KEYS[view];
+  if (!storageKey || typeof localStorage === 'undefined') return out;
+  const defs = PANTRY_COLUMN_DEFS[view] || [];
+  const defMap = new Map(defs.map(c => [c.key, c]));
+  try {
+    const raw = localStorage.getItem(storageKey);
+    if (!raw) return out;
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed === 'object') {
+      Object.keys(parsed).forEach(k => {
+        const def = defMap.get(k);
+        const v = Number(parsed[k]);
+        if (def && Number.isFinite(v) && v > 0) {
+          out[k] = Math.max(pantryColResizeMinWidth(def), Math.round(v));
+        }
+      });
+    }
+  } catch (e) {}
+  return out;
+}
+
+function pantryColWidthSave(view, map) {
+  const storageKey = PANTRY_COL_WIDTH_STORAGE_KEYS[view];
+  if (!storageKey || typeof localStorage === 'undefined') return;
+  try {
+    const clean = {};
+    Object.keys(map || {}).forEach(k => {
+      const v = Number(map[k]);
+      if (Number.isFinite(v) && v > 0) clean[k] = Math.round(v);
+    });
+    if (Object.keys(clean).length) localStorage.setItem(storageKey, JSON.stringify(clean));
+    else localStorage.removeItem(storageKey);
+  } catch (e) {}
+}
+
+function pantryColMeasureText(text, font) {
+  if (!text) return 0;
+  if (typeof document === 'undefined') return text.length * 7.5;
+  if (!_pantryColMeasureCanvas) {
+    _pantryColMeasureCanvas = document.createElement('canvas');
+  }
+  const ctx = _pantryColMeasureCanvas.getContext('2d');
+  if (!ctx) return text.length * 7.5;
+  ctx.font = font || '400 14px -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, sans-serif';
+  return ctx.measureText(text).width;
+}
+
+function pantryColMeasureCellWidth(cell, baseFont) {
+  if (!cell) return 0;
+  // Badges/Icons/Text unabhängig von aktueller Spaltenbreite per Canvas messen
+  let total = 0;
+  const kids = [];
+  const walk = el => {
+    for (let i = 0; i < el.childNodes.length; i++) {
+      const n = el.childNodes[i];
+      if (n.nodeType === 3) {
+        const txt = (n.nodeValue || '').replace(/\s+/g, ' ').trim();
+        if (txt) {
+          const pCs = (el && typeof getComputedStyle === 'function') ? getComputedStyle(el) : null;
+          const font = pCs ? `${pCs.fontWeight} ${pCs.fontSize} ${pCs.fontFamily}` : baseFont;
+          total += pantryColMeasureText(txt, font);
+        }
+      } else if (n.nodeType === 1) {
+        const tag = n.tagName.toLowerCase();
+        if (tag === 'svg') {
+          total += (parseFloat(n.getAttribute('width')) || 16) + 6;
+        } else {
+          const cs = typeof getComputedStyle === 'function' ? getComputedStyle(n) : null;
+          if (cs && cs.display === 'none') continue;
+          if (cs) {
+            total += (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.paddingRight) || 0);
+            total += (parseFloat(cs.borderLeftWidth) || 0) + (parseFloat(cs.borderRightWidth) || 0);
+            total += (parseFloat(cs.marginLeft) || 0) + (parseFloat(cs.marginRight) || 0);
+          }
+          walk(n);
+          kids.push(n);
+        }
+      }
+    }
+  };
+  walk(cell);
+  // Flex-Gaps (z. B. gap-2 bei Name + Badge)
+  if (cell.firstElementChild) {
+    const inner = cell.firstElementChild;
+    const cs = typeof getComputedStyle === 'function' ? getComputedStyle(inner) : null;
+    if (cs && (cs.display === 'flex' || cs.display === 'inline-flex')) {
+      const gap = parseFloat(cs.columnGap || cs.gap) || 0;
+      const count = inner.children.length;
+      if (count > 1 && gap > 0) total += (count - 1) * gap;
+    }
+  }
+  return total;
+}
+
+function pantryColMeasureAutofit(view, rootEl, onlyKey) {
   const cols = pantryColVisible(view);
-  const tracks = cols.map(c => c.gridTrack || `${c.minWidth || 120}px`);
+  const result = {};
+  if (!cols.length) return result;
+  const fallbackFont = '400 14px -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, sans-serif';
+  const hdr = rootEl ? rootEl.querySelector(`.pantry-col-header[data-pantry-view="${view}"]`) : null;
+  const hdrCells = hdr ? hdr.querySelectorAll('.pantry-col-th') : [];
+  const rows = rootEl ? rootEl.querySelectorAll(`.pantry-col-row[data-pantry-view="${view}"]`) : [];
+  const hdrSampleCs = (hdrCells.length && typeof getComputedStyle === 'function') ? getComputedStyle(hdrCells[0]) : null;
+  const hdrFont = hdrSampleCs ? `${hdrSampleCs.fontWeight} ${hdrSampleCs.fontSize} ${hdrSampleCs.fontFamily}` : '600 12px -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, sans-serif';
+  const letterTrack = 0.6; // tracking-wider (~0.05em bei 12px)
+
+  cols.forEach((c, idx) => {
+    if (onlyKey && c.key !== onlyKey) return;
+    const minW = pantryColResizeMinWidth(c);
+    const labelText = String(c.label || '').toUpperCase();
+    let maxW = pantryColMeasureText(labelText, hdrFont) + (labelText.length * letterTrack) + 6;
+    for (let r = 0; r < rows.length; r++) {
+      const cell = rows[r].children[idx];
+      if (!cell) continue;
+      const cw = pantryColMeasureCellWidth(cell, fallbackFont);
+      if (cw > maxW) maxW = cw;
+    }
+    // Sicherheitspuffer, damit nichts abgeschnitten oder umgebrochen wird
+    result[c.key] = Math.max(minW, Math.ceil(maxW + 10));
+  });
+  return result;
+}
+
+function pantryColGridTemplate(view, widthMap) {
+  const cols = pantryColVisible(view);
+  const wMap = widthMap || _pantryColLiveWidths[view] || {};
+  const tracks = cols.map(c => {
+    const w = Number(wMap[c.key]);
+    if (Number.isFinite(w) && w > 0) return `${Math.round(w)}px`;
+    return `${c.minWidth || 120}px`;
+  });
   tracks.push('28px'); // Chevron-Spalte rechts
   return tracks.join(' ');
 }
 
-function pantryColGridMinWidth(view) {
+function pantryColGridMinWidth(view, widthMap) {
   const cols = pantryColVisible(view);
+  const wMap = widthMap || _pantryColLiveWidths[view] || {};
   const gapPx = 16; // gap-4
   const padPx = 32; // px-4
-  const sum = cols.reduce((acc, c) => acc + (c.minWidth || 120), 0) + 28;
+  const sum = cols.reduce((acc, c) => {
+    const w = Number(wMap[c.key]);
+    return acc + (Number.isFinite(w) && w > 0 ? Math.round(w) : (c.minWidth || 120));
+  }, 0) + 28;
   return sum + (cols.length * gapPx) + padPx;
+}
+
+function pantryColApplyCssVars(view, rootEl, widthMap) {
+  if (!rootEl) return;
+  const tpl = pantryColGridTemplate(view, widthMap);
+  const minW = pantryColGridMinWidth(view, widthMap);
+  rootEl.style.setProperty('--pantry-grid-tpl', tpl);
+  rootEl.style.setProperty('--pantry-grid-minw', `${minW}px`);
+}
+
+function pantryColSyncLayout(view) {
+  if (typeof document === 'undefined') return;
+  const rootEl = document.getElementById(`pantryTable_${view}`);
+  if (!rootEl) return;
+  const saved = pantryColWidthLoad(view);
+  const cols = pantryColVisible(view);
+  const effective = {};
+  const missing = [];
+  cols.forEach(c => {
+    if (Number.isFinite(saved[c.key]) && saved[c.key] > 0) {
+      effective[c.key] = saved[c.key];
+    } else {
+      missing.push(c.key);
+    }
+  });
+  if (missing.length) {
+    const auto = pantryColMeasureAutofit(view, rootEl);
+    missing.forEach(k => {
+      if (Number.isFinite(auto[k]) && auto[k] > 0) effective[k] = auto[k];
+    });
+  }
+  _pantryColLiveWidths[view] = effective;
+  pantryColApplyCssVars(view, rootEl, effective);
+}
+
+function pantryColStartResize(view, key, ev) {
+  if (!ev || (ev.button !== undefined && ev.button !== 0)) return;
+  ev.preventDefault();
+  ev.stopPropagation();
+  const rootEl = document.getElementById(`pantryTable_${view}`);
+  const handle = ev.currentTarget;
+  const th = handle ? handle.closest('.pantry-col-th') : null;
+  if (!rootEl || !th) return;
+  const def = (PANTRY_COLUMN_DEFS[view] || []).find(c => c.key === key);
+  const minW = pantryColResizeMinWidth(def);
+  const startX = ev.clientX;
+  const startW = Math.round(th.getBoundingClientRect().width) || (_pantryColLiveWidths[view] && _pantryColLiveWidths[view][key]) || minW;
+
+  // Stelle sicher, dass alle sichtbaren Spalten beim ersten Drag feste px-Breiten haben
+  if (!_pantryColLiveWidths[view] || !Object.keys(_pantryColLiveWidths[view]).length) {
+    pantryColSyncLayout(view);
+  }
+  const live = Object.assign({}, _pantryColLiveWidths[view] || {});
+  live[key] = startW;
+  _pantryColLiveWidths[view] = live;
+
+  document.body.classList.add('pantry-col-resizing');
+  if (handle) handle.classList.add('is-dragging');
+  try { if (handle && handle.setPointerCapture && ev.pointerId !== undefined) handle.setPointerCapture(ev.pointerId); } catch (e) {}
+
+  let moved = false;
+  const onMove = moveEv => {
+    const dx = moveEv.clientX - startX;
+    if (Math.abs(dx) > 1) moved = true;
+    const nextW = Math.max(minW, Math.round(startW + dx));
+    live[key] = nextW;
+    pantryColApplyCssVars(view, rootEl, live);
+  };
+  const onEnd = () => {
+    document.removeEventListener('pointermove', onMove);
+    document.removeEventListener('pointerup', onEnd);
+    document.removeEventListener('pointercancel', onEnd);
+    document.body.classList.remove('pantry-col-resizing');
+    if (handle) handle.classList.remove('is-dragging');
+    try { if (handle && handle.releasePointerCapture && ev.pointerId !== undefined) handle.releasePointerCapture(ev.pointerId); } catch (e) {}
+    if (moved) {
+      _pantryColSuppressClickUntil = Date.now() + 180;
+      const saved = pantryColWidthLoad(view);
+      saved[key] = live[key];
+      pantryColWidthSave(view, saved);
+    }
+  };
+  document.addEventListener('pointermove', onMove);
+  document.addEventListener('pointerup', onEnd);
+  document.addEventListener('pointercancel', onEnd);
+}
+
+function pantryColResetWidth(view, key, ev) {
+  if (ev) {
+    ev.preventDefault();
+    ev.stopPropagation();
+  }
+  _pantryColSuppressClickUntil = Date.now() + 180;
+  const saved = pantryColWidthLoad(view);
+  delete saved[key];
+  pantryColWidthSave(view, saved);
+  const rootEl = document.getElementById(`pantryTable_${view}`);
+  if (!rootEl) return;
+  const auto = pantryColMeasureAutofit(view, rootEl, key);
+  const live = Object.assign({}, _pantryColLiveWidths[view] || {});
+  if (Number.isFinite(auto[key]) && auto[key] > 0) {
+    live[key] = auto[key];
+  } else {
+    delete live[key];
+  }
+  _pantryColLiveWidths[view] = live;
+  pantryColApplyCssVars(view, rootEl, live);
 }
 
 function pantryColExtraMobileHtml(view, row) {
@@ -4298,22 +4553,25 @@ function pantryColExtraMobileHtml(view, row) {
 
 function pantryColHeaderHtml(view) {
   const cols = pantryColVisible(view);
-  const template = pantryColGridTemplate(view);
-  const minW = pantryColGridMinWidth(view);
   return `
-    <div class="hidden lg:grid gap-4 items-center text-xs uppercase tracking-wider text-slate-400 border-b border-white/10 py-2.5 px-4 bg-white/[0.02]" style="grid-template-columns:${template};min-width:${minW}px;">
-      ${cols.map(c => `<div class="whitespace-nowrap ${c.align === 'right' ? 'text-right' : 'text-left'}">${_pcEsc(c.label)}</div>`).join('')}
+    <div data-pantry-view="${view}" class="pantry-col-header hidden lg:grid gap-4 items-center text-xs uppercase tracking-wider text-slate-400 border-b border-white/10 py-2.5 px-4 bg-white/[0.02] select-none">
+      ${cols.map(c => `
+        <div class="pantry-col-th ${c.align === 'right' ? 'text-right' : 'text-left'}" data-col-key="${_pcEsc(c.key)}">
+          <span class="pantry-col-th-label" title="${_pcEsc(c.label)}">${_pcEsc(c.label)}</span>
+          <span class="pantry-col-resize-handle" role="separator" aria-orientation="vertical" aria-label="Spaltenbreite anpassen: ${_pcEsc(c.label)}" title="Ziehen zum Anpassen · Doppelklick für Autofit"
+            onpointerdown="pantryColStartResize('${view}','${_pcEsc(c.key)}',event)"
+            ondblclick="pantryColResetWidth('${view}','${_pcEsc(c.key)}',event)"
+            onclick="event.preventDefault();event.stopPropagation();"></span>
+        </div>`).join('')}
       <div></div>
     </div>`;
 }
 
 function pantryColDesktopRowHtml(view, row) {
   const cols = pantryColVisible(view);
-  const template = pantryColGridTemplate(view);
-  const minW = pantryColGridMinWidth(view);
   return `
-    <div class="hidden lg:grid gap-4 items-center px-4 py-3 hover:bg-white/[0.04] transition-colors" style="grid-template-columns:${template};min-width:${minW}px;">
-      ${cols.map(c => `<div class="min-w-0 whitespace-nowrap overflow-hidden ${c.align === 'right' ? 'text-right flex justify-end items-center' : 'text-left flex items-center'}">${c.render(row)}</div>`).join('')}
+    <div data-pantry-view="${view}" class="pantry-col-row hidden lg:grid gap-4 items-center px-4 py-3 hover:bg-white/[0.04] transition-colors">
+      ${cols.map(c => `<div class="pantry-col-cell ${c.align === 'right' ? 'text-right flex justify-end items-center' : 'text-left flex items-center'}">${c.render(row)}</div>`).join('')}
       <div class="flex justify-end text-slate-500 transition-transform duration-150 group-open:rotate-90">${typeof uiIcon === 'function' ? uiIcon('chevron', 'w-4 h-4') : '›'}</div>
     </div>`;
 }
@@ -4347,6 +4605,8 @@ function pantryColToggle(view, key, checked) {
 function pantryColReset(view) {
   const defaults = pantryColDefaults(view);
   pantryColSave(view, defaults);
+  pantryColWidthSave(view, {});
+  _pantryColLiveWidths[view] = {};
   const pop = typeof document !== 'undefined' ? document.getElementById(`pantryColMenu_${view}`) : null;
   if (pop) {
     pop.querySelectorAll('input[type="checkbox"][data-col-key]').forEach(cb => {
