@@ -1573,6 +1573,12 @@ function matDirRows() {
       const eans = m.id ? matEansOf(m.id) : [];
       if (matDirFilter === 'nobarcode' && (m.materialType !== 'RAW' || eans.length > 0)) return false;
       if (matDirFilter === 'noprice' && matHasPrice(m)) return false;
+      if (typeof pantryFilterLoad === 'function' && typeof pantryFilterMatchesItem === 'function') {
+        const pf = pantryFilterLoad('items');
+        if (typeof pantryFilterActiveCount === 'function' && pantryFilterActiveCount('items') > 0) {
+          if (!pantryFilterMatchesItem({ m, it }, pf)) return false;
+        }
+      }
       const catLabel = it && typeof invCategoryById === 'function' && typeof invItemCategory === 'function'
         ? (invCategoryById(invItemCategory(it)).label || '')
         : '';
@@ -1652,7 +1658,7 @@ function matDirRowsHtml() {
     }
     return `<p class="text-sm text-zinc-500 text-center py-8">${typeof t === 'function' ? t('mat.emptyFilter') : 'Keine Artikel für diese Auswahl.'}</p>`;
   }
-  return rows.map(({ m, it }) => {
+  const renderItemRow = ({ m, it }) => {
     const x = m.macrosPerYield || {};
     const unit = matUnitLabel(m.baseUnit);
     const kgUnit = unit === 'ml' ? 'l' : 'kg';
@@ -1879,7 +1885,37 @@ function matDirRowsHtml() {
         </summary>
         ${detailBody}
       </details>`;
-  }).join('');
+  };
+  const grpBy = typeof pantryGroupLoad === 'function' ? pantryGroupLoad('items') : 'none';
+  if (grpBy !== 'none' && typeof PANTRY_GROUP_DEFS !== 'undefined' && typeof pantryGroupHeaderHtml === 'function') {
+    const gDef = (PANTRY_GROUP_DEFS.items || []).find(g => g.key === grpBy);
+    if (gDef && typeof gDef.get === 'function') {
+      const buckets = new Map();
+      rows.forEach(entry => {
+        const k = gDef.get(entry);
+        if (!buckets.has(k)) buckets.set(k, []);
+        buckets.get(k).push(entry);
+      });
+      const sortedKeys = Array.from(buckets.keys()).sort((a, b) => {
+        if (a === '__EMPTY__') return 1;
+        if (b === '__EMPTY__') return -1;
+        return String(a).localeCompare(String(b), 'de');
+      });
+      const collapsed = (typeof _pantryCollapsedGroups !== 'undefined' && _pantryCollapsedGroups.items) ? _pantryCollapsedGroups.items : new Set();
+      return sortedKeys.map(k => {
+        const list = buckets.get(k);
+        const subtotal = list.reduce((acc, entry) => {
+          if (typeof pantryItemTotalValue === 'function') return acc + pantryItemTotalValue(entry.m, entry.it, 0);
+          return acc + (entry.it ? (Number(entry.it.totalValue) || 0) : 0);
+        }, 0);
+        const lbl = typeof _pantryDimLabel === 'function' ? _pantryDimLabel(k, gDef.type) : k;
+        const isCol = collapsed.has(k);
+        const head = pantryGroupHeaderHtml('items', k, lbl, list.length, invEur(subtotal), isCol);
+        return `<div>${head}${isCol ? '' : list.map(renderItemRow).join('')}</div>`;
+      }).join('');
+    }
+  }
+  return rows.map(renderItemRow).join('');
 }
 
 function matDirRefresh() {
@@ -1951,30 +1987,33 @@ function matRenderDirectory() {
   const suppBase = typeof t === 'function' ? t('mat.fltSupps') : 'Supplements';
   const suppLabel = phStats.supps > 0 ? `${suppBase} (${phStats.supps})` : suppBase;
   return `
-    <div class="space-y-3">
-      <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 w-full">
+    <div class="space-y-2.5">
+      <div class="flex flex-col md:flex-row items-stretch md:items-center gap-2 w-full">
         <div class="relative flex-1 w-full min-w-0">
           <span class="absolute left-3.5 top-1/2 -translate-y-1/2 text-zinc-400 pointer-events-none">${typeof uiIcon === 'function' ? uiIcon('search', 'w-4 h-4') : ''}</span>
           <input id="matDirSearchInput" type="text" inputmode="search" autocomplete="off" value="${invEsc(matDirQ)}" oninput="matDirSetQ(this.value)" placeholder="${typeof t === 'function' ? t('mat.searchPh') : 'Art.-Nr., Artikel, Wirkstoff, EAN oder Kategorie suchen'}"
-            class="w-full min-h-[42px] bg-card border border-border rounded-xl pl-10 pr-9 py-2.5 text-sm text-white placeholder:text-zinc-500 outline-none focus:border-cyan-500" />
+            class="w-full min-h-[40px] bg-card border border-border rounded-xl pl-10 pr-9 py-2 text-sm text-white placeholder:text-zinc-500 outline-none focus:border-cyan-500" />
           <button id="matDirClearBtn" type="button" onclick="matDirQ=''; const i=document.getElementById('matDirSearchInput'); if(i){i.value='';i.focus();} matDirRefresh()" aria-label="${typeof t === 'function' ? t('mat.clearSearchAria') : 'Suche leeren'}"
             class="${String(matDirQ || '').trim() ? '' : 'hidden '}absolute right-2.5 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full bg-zinc-800 hover:bg-zinc-700 text-zinc-300 hover:text-white text-xs flex items-center justify-center transition">✕</button>
         </div>
-        <div class="flex items-center gap-2 shrink-0">
+        <div class="flex items-center gap-1.5 shrink-0">
           <select id="matDirSortSelect" onchange="matDirSetSort(this.value)" aria-label="Sortierung"
-            class="flex-1 sm:flex-none min-h-[42px] bg-card border border-border rounded-xl px-3 py-2 text-xs font-medium text-zinc-300 outline-none focus:border-cyan-500">
+            class="flex-1 md:flex-none min-h-[40px] bg-card border border-border rounded-xl px-2.5 py-2 text-xs font-medium text-zinc-300 outline-none focus:border-cyan-500">
             <option value="name" ${matDirSort === 'name' ? 'selected' : ''}>Name A–Z</option>
             <option value="article_asc" ${matDirSort === 'article_asc' ? 'selected' : ''}>Art.-Nr. ↑</option>
             <option value="article_desc" ${matDirSort === 'article_desc' ? 'selected' : ''}>Art.-Nr. ↓</option>
           </select>
+          ${typeof pantryFilterPickerHtml === 'function' ? pantryFilterPickerHtml('items') : ''}
+          ${typeof pantryGroupSelectHtml === 'function' ? pantryGroupSelectHtml('items') : ''}
           ${typeof openBarcodeModal === 'function' ? `<button type="button" onclick="openBarcodeModal('material_jump')" title="Barcode scannen &amp; direkt öffnen" aria-label="Barcode scannen"
-            class="shrink-0 min-h-[42px] min-w-[42px] px-3 py-2 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/35 text-cyan-300 text-xs font-semibold flex items-center justify-center gap-1 transition">${uiIcon('barcode', 'w-4 h-4')}</button>` : ''}
+            class="shrink-0 min-h-[40px] min-w-[40px] px-2.5 py-2 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/35 text-cyan-300 text-xs font-semibold flex items-center justify-center gap-1 transition">${uiIcon('barcode', 'w-4 h-4')}</button>` : ''}
           ${typeof invSetTab === 'function' ? `<button type="button" onclick="invSetTab('maintenance')" title="${typeof t === 'function' ? t('lg.maintBtnTitle') : 'Wartung &amp; Datenpflege'}" aria-label="${typeof t === 'function' ? t('lg.maintBtnAria') : 'Wartung &amp; Datenpflege öffnen'}"
-            class="shrink-0 min-h-[42px] min-w-[42px] px-3 py-2 rounded-xl bg-card border border-border text-zinc-300 hover:text-white text-xs font-semibold flex items-center justify-center transition">${uiIcon('wrench', 'w-4 h-4')}</button>` : ''}
+            class="hidden md:flex shrink-0 min-h-[40px] min-w-[40px] px-2.5 py-2 rounded-xl bg-card border border-border text-zinc-300 hover:text-white text-xs font-semibold items-center justify-center transition">${uiIcon('wrench', 'w-4 h-4')}</button>` : ''}
           ${typeof pantryColPickerHtml === 'function' ? pantryColPickerHtml('items') : ''}
         </div>
       </div>
-      <div class="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1 -mx-1 px-1 flex-nowrap">
+      <div id="pantryFilterTags_items">${typeof pantryActiveFilterTagsHtml === 'function' ? pantryActiveFilterTagsHtml('items') : ''}</div>
+      <div class="flex md:hidden items-center gap-2 overflow-x-auto no-scrollbar pb-1 -mx-1 px-1 flex-nowrap">
         ${chip('all', typeof t === 'function' ? t('mat.fltAll') : 'Vorrat')}${chip('food', typeof t === 'function' ? t('mat.fltFood') : 'Lebensmittel')}${chip('supplement', suppLabel)}${chip('pharmacy', phLabel, 'pharmacy')}${chip('stock', typeof t === 'function' ? t('mat.fltStock') : 'Mit Bestand')}${chip('low', typeof t === 'function' ? t('mat.fltLow') : 'Niedrig')}${chip('noprice', typeof t === 'function' ? t('mat.fltNoPrice') : 'Ohne Preis')}${chip('recipe', typeof t === 'function' ? t('mat.fltRecipe') : 'Rezepte')}${chip('nonutr', typeof t === 'function' ? t('mat.fltNoNutr') : 'Ohne Nährwerte')}${chip('nobarcode', typeof t === 'function' ? t('mat.fltNoBarcode') : 'Ohne Barcode')}${chip('archived', archivedCnt ? `${typeof t === 'function' ? t('mat.fltArchived') : 'Archiv'} (${archivedCnt})` : (typeof t === 'function' ? t('mat.fltArchived') : 'Archiv'))}${chip('trash', trashCnt ? `${typeof t === 'function' ? t('mat.btnTrash') : 'Papierkorb'} (${trashCnt})` : (typeof t === 'function' ? t('mat.btnTrash') : 'Papierkorb'), 'danger')}
       </div>
       ${typeof phDirectoryHeaderHtml === 'function' ? phDirectoryHeaderHtml(matDirFilter) : ''}

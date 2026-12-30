@@ -3468,6 +3468,19 @@ function _pcPick(obj, ...keys) {
   return undefined;
 }
 
+function pantryItemTotalValue(m, it, fallbackTotalVal = 0) {
+  const invTotal = it ? Number(it.totalValue) : NaN;
+  if (Number.isFinite(invTotal) && invTotal > 0) return invTotal;
+  if (!m) return Number(fallbackTotalVal) || 0;
+  const sq = Number(_pcPick(m, 'stockQuantity', 'stock_quantity'));
+  const map = Number(_pcPick(m, 'movingAvgPrice', 'moving_avg_price'));
+  const yieldQ = Number(_pcPick(m, 'yieldQuantity', 'yield_quantity')) || 100;
+  if (Number.isFinite(sq) && Number.isFinite(map) && sq > 0 && map > 0 && yieldQ > 0) {
+    return (sq / yieldQ) * map;
+  }
+  return Number(fallbackTotalVal) || 0;
+}
+
 const PANTRY_COLUMN_DEFS = {
   items: [
     // --- Standard (defaultVisible: true) ---
@@ -3541,11 +3554,7 @@ const PANTRY_COLUMN_DEFS = {
       render: ({ isRec, m, it, totalValNum, phQuickBtn, deskTotalCol }) => {
         if (phQuickBtn) return phQuickBtn;
         if (isRec) return deskTotalCol || _pcDash();
-        const sq = Number(_pcPick(m, 'stockQuantity', 'stock_quantity'));
-        const map = Number(_pcPick(m, 'movingAvgPrice', 'moving_avg_price'));
-        const computed = (Number.isFinite(sq) && Number.isFinite(map) && sq > 0 && map > 0)
-          ? (sq * map)
-          : totalValNum;
+        const computed = pantryItemTotalValue(m, it, totalValNum);
         if (computed > 0) {
           return `<span class="text-sm tabular-nums font-semibold text-white whitespace-nowrap">${invEur(computed)}</span>`;
         }
@@ -4320,7 +4329,7 @@ function pantryColSyncBtn(view) {
   const btn = document.getElementById(`pantryColBtn_${view}`);
   if (!btn) return;
   const custom = pantryColIsCustomized(view);
-  btn.className = `shrink-0 min-h-[42px] min-w-[42px] px-3 py-2 rounded-xl border text-xs font-semibold flex items-center justify-center relative transition ${custom ? 'bg-cyan-500/15 border-cyan-500/40 text-cyan-300 hover:bg-cyan-500/25' : 'bg-card border-border text-zinc-300 hover:text-white hover:bg-cardHover'}`;
+  btn.className = `shrink-0 min-h-[40px] min-w-[40px] px-2.5 py-2 rounded-xl border text-xs font-semibold flex items-center justify-center relative transition ${custom ? 'bg-cyan-500/15 border-cyan-500/40 text-cyan-300 hover:bg-cyan-500/25' : 'bg-card border-border text-zinc-300 hover:text-white hover:bg-cardHover'}`;
   const dot = btn.querySelector('.pantry-col-dot');
   if (dot) dot.classList.toggle('hidden', !custom);
 }
@@ -4382,6 +4391,7 @@ function pantryColEnsureListeners() {
 function pantryColToggleMenu(view, ev) {
   if (ev) { ev.preventDefault(); ev.stopPropagation(); }
   pantryColEnsureListeners();
+  if (typeof pantryFilterCloseAllMenus === 'function') pantryFilterCloseAllMenus();
   const menu = document.getElementById(`pantryColMenu_${view}`);
   const btn = document.getElementById(`pantryColBtn_${view}`);
   if (!menu) return;
@@ -4432,10 +4442,10 @@ function pantryColPickerHtml(view) {
       </div>`;
   }).join('');
   return `
-    <div id="pantryColWrap_${view}" class="relative shrink-0">
+    <div id="pantryColWrap_${view}" class="hidden md:block relative shrink-0">
       <button id="pantryColBtn_${view}" type="button" onclick="pantryColToggleMenu('${view}', event)"
         title="Spalten anpassen (ALV-Layout)" aria-label="Spalten anpassen" aria-haspopup="dialog" aria-expanded="${isOpen ? 'true' : 'false'}"
-        class="shrink-0 min-h-[42px] min-w-[42px] px-3 py-2 rounded-xl border text-xs font-semibold flex items-center justify-center relative transition ${custom ? 'bg-cyan-500/15 border-cyan-500/40 text-cyan-300 hover:bg-cyan-500/25' : 'bg-card border-border text-zinc-300 hover:text-white hover:bg-cardHover'}">
+        class="shrink-0 min-h-[40px] min-w-[40px] px-2.5 py-2 rounded-xl border text-xs font-semibold flex items-center justify-center relative transition ${custom ? 'bg-cyan-500/15 border-cyan-500/40 text-cyan-300 hover:bg-cyan-500/25' : 'bg-card border-border text-zinc-300 hover:text-white hover:bg-cardHover'}">
         ${typeof uiIcon === 'function' ? uiIcon('gear', 'w-4 h-4') : '⚙'}
         <span class="pantry-col-dot ${custom ? '' : 'hidden '}absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-cyan-400"></span>
       </button>
@@ -4449,6 +4459,578 @@ function pantryColPickerHtml(view) {
         <div class="px-3 py-2.5 border-t border-white/10 bg-white/[0.02] flex items-center justify-between gap-2">
           <button type="button" onclick="pantryColReset('${view}')" class="px-3 py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-xs font-semibold text-zinc-200 hover:text-white transition">Standard zurücksetzen</button>
           <button type="button" onclick="pantryColCloseAllMenus()" class="px-3 py-1.5 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/35 text-xs font-semibold text-cyan-300 transition">Fertig</button>
+        </div>
+      </div>
+    </div>`;
+}
+
+// ---------- Desktop-Analyse-Toolbar: Dynamisches Filtern & Gruppieren ----------
+const PANTRY_EMPTY_VAL = '__EMPTY__';
+const PANTRY_GROUP_STORAGE_KEYS = {
+  items: 'fuel_and_flow_pantry_group_items_v1',
+  docs: 'fuel_and_flow_pantry_group_docs_v1'
+};
+const PANTRY_FILTER_STORAGE_KEYS = {
+  items: 'fuel_and_flow_pantry_filters_items_v1',
+  docs: 'fuel_and_flow_pantry_filters_docs_v1'
+};
+
+let _pantryFilterOpenView = null;
+let _pantryFilterListenersBound = false;
+const _pantryCollapsedGroups = { items: new Set(), docs: new Set() };
+
+function _pantryNormDimVal(v) {
+  if (v === null || v === undefined) return PANTRY_EMPTY_VAL;
+  if (typeof v === 'boolean') return v ? 'true' : 'false';
+  const s = String(v).trim();
+  return s ? s : PANTRY_EMPTY_VAL;
+}
+
+function _pantryDimLabel(val, type) {
+  if (val === PANTRY_EMPTY_VAL) return '(leer)';
+  if (type === 'bool') return val === 'true' ? 'Ja' : 'Nein';
+  return val;
+}
+
+function _pantryItemCategoryLabel(m, it) {
+  if (!m) return PANTRY_EMPTY_VAL;
+  if (m.materialType === 'RECIPE') return 'Rezept';
+  const isMed = typeof phIsMedication === 'function' && phIsMedication(it, m);
+  if (isMed) return 'Hausapotheke';
+  const catInfo = it && typeof invItemCategory === 'function' && typeof invCategoryById === 'function'
+    ? invCategoryById(invItemCategory(it))
+    : null;
+  if (catInfo && catInfo.label) return catInfo.label;
+  const raw = _pcPick(m, 'category');
+  if (raw) return String(raw);
+  if (m.nonFood) return 'Non-Food';
+  return PANTRY_EMPTY_VAL;
+}
+
+function _pantryItemMhdStatus(it) {
+  if (!it || typeof phExpiryStatus !== 'function') {
+    const exp = it && (it.expiryDate || it.expiry_date);
+    if (!exp) return 'Kein MHD';
+    const d = new Date(exp);
+    if (Number.isNaN(d.getTime())) return 'Kein MHD';
+    const diffDays = Math.ceil((d.getTime() - Date.now()) / 86400000);
+    if (diffDays < 0) return 'Abgelaufen';
+    if (diffDays <= 30) return 'Läuft bald ab (≤30 T.)';
+    return 'OK';
+  }
+  const st = phExpiryStatus(it);
+  if (!st || st.status === 'none') return 'Kein MHD';
+  if (st.status === 'expired') return 'Abgelaufen';
+  if (st.status === 'soon' || st.status === 'warn') return 'Läuft bald ab';
+  return 'OK';
+}
+
+const PANTRY_GROUP_DEFS = {
+  items: [
+    { key: 'none', label: 'Keine Gruppierung' },
+    { key: 'category', label: 'Kategorie', get: ({ m, it }) => _pantryItemCategoryLabel(m, it) },
+    { key: 'material_type', label: 'Materialart', get: ({ m }) => _pantryNormDimVal(_pcPick(m, 'materialType', 'material_type')) },
+    { key: 'brand', label: 'Marke', get: ({ m, it }) => _pantryNormDimVal(_pcPick(m, 'brand') ?? _pcPick(it, 'brand')) },
+    { key: 'storage_type', label: 'Lagerart', get: ({ m, it }) => _pantryNormDimVal(_pcPick(m, 'storageType', 'storage_type') ?? _pcPick(it, 'storageType', 'storage_type')) },
+    { key: 'storage_location', label: 'Lagerort', get: ({ m, it }) => _pantryNormDimVal(_pcPick(m, 'storageLocation', 'storage_location') ?? _pcPick(it, 'storageLocation', 'storage_location')) },
+    { key: 'base_unit', label: 'Basiseinheit', get: ({ m, it }) => _pantryNormDimVal(_pcPick(m, 'baseUnit', 'base_unit') ?? _pcPick(it, 'unit')) },
+    { key: 'verification_status', label: 'Status', get: ({ m }) => _pantryNormDimVal(_pcPick(m, 'verificationStatus', 'verification_status')) },
+    { key: 'co2_source', label: 'CO₂e-Quelle', get: ({ m }) => _pantryNormDimVal(_pcPick(m, 'co2Source', 'co2_source')) },
+    { key: 'mhd_status', label: 'MHD-Status', get: ({ it }) => _pantryItemMhdStatus(it) }
+  ],
+  docs: [
+    { key: 'none', label: 'Keine Gruppierung' },
+    { key: 'movement_type', label: 'Belegart', get: d => _pantryNormDimVal(_pcPick(d, 'movementType', 'movement_type')) },
+    { key: 'posting_date', label: 'Datum', get: d => _pantryNormDimVal(_pcPick(d, 'postingDate', 'posting_date')) },
+    {
+      key: 'month',
+      label: 'Monat',
+      get: d => {
+        const pd = String(_pcPick(d, 'postingDate', 'posting_date') || '');
+        const m = pd.match(/^(\d{4})-(\d{2})/);
+        return m ? `${m[1]}-${m[2]}` : PANTRY_EMPTY_VAL;
+      }
+    },
+    { key: 'usage', label: 'Verwendungszweck', get: d => _pantryNormDimVal(_pcPick(d, 'usage')) },
+    { key: 'valuation', label: 'Bewertung', get: d => _pantryNormDimVal(_pcPick(d, 'valuation')) },
+    { key: 'is_reversed', label: 'Storniert', get: d => _pcPick(d, 'isReversed', 'is_reversed') ? 'true' : 'false', type: 'bool' }
+  ]
+};
+
+const PANTRY_FILTER_DEFS = {
+  items: {
+    dims: [
+      { key: 'material_type', label: 'Materialart', get: ({ m }) => _pantryNormDimVal(_pcPick(m, 'materialType', 'material_type')) },
+      { key: 'category', label: 'Kategorie', get: ({ m, it }) => _pantryItemCategoryLabel(m, it) },
+      { key: 'brand', label: 'Marke', get: ({ m, it }) => _pantryNormDimVal(_pcPick(m, 'brand') ?? _pcPick(it, 'brand')) },
+      { key: 'storage_type', label: 'Lagerart', get: ({ m, it }) => _pantryNormDimVal(_pcPick(m, 'storageType', 'storage_type') ?? _pcPick(it, 'storageType', 'storage_type')) },
+      { key: 'storage_location', label: 'Lagerort', get: ({ m, it }) => _pantryNormDimVal(_pcPick(m, 'storageLocation', 'storage_location') ?? _pcPick(it, 'storageLocation', 'storage_location')) },
+      { key: 'base_unit', label: 'Basiseinheit', get: ({ m, it }) => _pantryNormDimVal(_pcPick(m, 'baseUnit', 'base_unit') ?? _pcPick(it, 'unit')) },
+      { key: 'verification_status', label: 'Prüfstatus', get: ({ m }) => _pantryNormDimVal(_pcPick(m, 'verificationStatus', 'verification_status')) },
+      { key: 'co2_source', label: 'CO₂e-Quelle', get: ({ m }) => _pantryNormDimVal(_pcPick(m, 'co2Source', 'co2_source')) },
+      { key: 'co2_year', label: 'CO₂e-Jahr', get: ({ m }) => _pantryNormDimVal(_pcPick(m, 'co2Year', 'co2_year')) },
+      { key: 'prescription_required', label: 'Rezeptpflichtig', type: 'bool', get: ({ m, it }) => { const v = _pcPick(m, 'prescriptionRequired', 'prescription_required') ?? _pcPick(it, 'prescriptionRequired', 'prescription_required'); return v === undefined ? PANTRY_EMPTY_VAL : (v ? 'true' : 'false'); } },
+      { key: 'is_global', label: 'Global', type: 'bool', get: ({ m }) => { const v = _pcPick(m, 'isGlobal', 'is_global'); return v === undefined ? PANTRY_EMPTY_VAL : (v ? 'true' : 'false'); } },
+      { key: 'is_public', label: 'Öffentlich', type: 'bool', get: ({ m }) => { const v = _pcPick(m, 'isPublic', 'is_public'); return v === undefined ? PANTRY_EMPTY_VAL : (v ? 'true' : 'false'); } }
+    ],
+    toggles: [
+      { key: 'in_stock', label: 'Mit Bestand' },
+      { key: 'low_stock', label: 'Niedriger Bestand' },
+      { key: 'no_price', label: 'Ohne Preis' },
+      { key: 'no_nutr', label: 'Ohne Nährwerte' },
+      { key: 'no_barcode', label: 'Ohne Barcode' },
+      { key: 'archive', label: 'Archiv' },
+      { key: 'trash', label: 'Papierkorb' }
+    ]
+  },
+  docs: {
+    dims: [
+      { key: 'movement_type', label: 'Belegart', get: d => _pantryNormDimVal(_pcPick(d, 'movementType', 'movement_type')) },
+      { key: 'valuation', label: 'Bewertung', get: d => _pantryNormDimVal(_pcPick(d, 'valuation')) },
+      { key: 'usage', label: 'Verwendungszweck', get: d => _pantryNormDimVal(_pcPick(d, 'usage')) },
+      { key: 'is_reversed', label: 'Storniert', type: 'bool', get: d => _pcPick(d, 'isReversed', 'is_reversed') ? 'true' : 'false' },
+      { key: 'is_opening', label: 'Anfangsbestand', type: 'bool', get: d => _pcPick(d, 'opening', 'is_opening') ? 'true' : 'false' }
+    ],
+    toggles: [],
+    hasDateRange: true
+  }
+};
+
+function pantryGroupLoad(view) {
+  const defs = PANTRY_GROUP_DEFS[view] || [];
+  const valid = new Set(defs.map(d => d.key));
+  const key = PANTRY_GROUP_STORAGE_KEYS[view];
+  if (!key || typeof localStorage === 'undefined') return 'none';
+  try {
+    const val = localStorage.getItem(key);
+    if (val && valid.has(val)) return val;
+  } catch (e) {}
+  return 'none';
+}
+
+function pantryGroupSave(view, val) {
+  const defs = PANTRY_GROUP_DEFS[view] || [];
+  const safe = defs.some(d => d.key === val) ? val : 'none';
+  const key = PANTRY_GROUP_STORAGE_KEYS[view];
+  if (key && typeof localStorage !== 'undefined') {
+    try { localStorage.setItem(key, safe); } catch (e) {}
+  }
+  _pantryCollapsedGroups[view].clear();
+  return safe;
+}
+
+function pantryGroupSet(view, val) {
+  pantryGroupSave(view, val);
+  if (view === 'items' && typeof matDirRefresh === 'function') matDirRefresh();
+  if (view === 'docs' && typeof invDocRefresh === 'function') invDocRefresh();
+  const btnWrap = typeof document !== 'undefined' ? document.getElementById(`pantryGroupToggleAll_${view}`) : null;
+  if (btnWrap) btnWrap.classList.toggle('hidden', val === 'none');
+}
+
+function pantryGroupToggle(view, groupKey) {
+  const set = _pantryCollapsedGroups[view];
+  if (!set) return;
+  if (set.has(groupKey)) set.delete(groupKey);
+  else set.add(groupKey);
+  if (view === 'items' && typeof matDirRefresh === 'function') matDirRefresh();
+  if (view === 'docs' && typeof invDocRefresh === 'function') invDocRefresh();
+}
+
+function pantryGroupToggleAll(view, groupKeys) {
+  const set = _pantryCollapsedGroups[view];
+  if (!set) return;
+  let allKeys = Array.isArray(groupKeys) ? groupKeys : [];
+  if (!allKeys.length && typeof document !== 'undefined') {
+    allKeys = Array.from(document.querySelectorAll(`[data-pantry-group-view="${view}"]`)).map(el => el.getAttribute('data-pantry-group-key')).filter(Boolean);
+  }
+  const allCollapsed = allKeys.length > 0 && allKeys.every(k => set.has(k));
+  set.clear();
+  if (!allCollapsed) allKeys.forEach(k => set.add(k));
+  if (view === 'items' && typeof matDirRefresh === 'function') matDirRefresh();
+  if (view === 'docs' && typeof invDocRefresh === 'function') invDocRefresh();
+}
+
+function pantryGroupSelectHtml(view) {
+  const defs = PANTRY_GROUP_DEFS[view] || [];
+  const active = pantryGroupLoad(view);
+  return `
+    <div class="hidden md:flex items-center gap-1 shrink-0">
+      <select id="pantryGroupSelect_${view}" onchange="pantryGroupSet('${view}', this.value)" aria-label="Gruppieren nach" title="Gruppieren nach"
+        class="min-h-[40px] max-w-[170px] bg-card border ${active !== 'none' ? 'border-cyan-500/40 text-cyan-300' : 'border-border text-zinc-300'} rounded-xl px-2.5 py-2 text-xs font-medium outline-none focus:border-cyan-500">
+        ${defs.map(d => `<option value="${_pcEsc(d.key)}" ${active === d.key ? 'selected' : ''}>${_pcEsc(d.key === 'none' ? 'Gruppieren: Keine' : `Gruppe: ${d.label}`)}</option>`).join('')}
+      </select>
+      <button id="pantryGroupToggleAll_${view}" type="button" onclick="pantryGroupToggleAll('${view}')" title="Alle Gruppen ein-/ausklappen" aria-label="Alle Gruppen ein-/ausklappen"
+        class="${active === 'none' ? 'hidden ' : ''}shrink-0 min-h-[40px] min-w-[36px] px-2 rounded-xl bg-card hover:bg-cardHover border border-border text-zinc-300 hover:text-white text-xs font-semibold flex items-center justify-center transition">⇅</button>
+    </div>`;
+}
+
+function pantryGroupHeaderHtml(view, groupKey, label, count, subtotalHtml, isCollapsed) {
+  const gEsc = _pcEsc(groupKey).replace(/'/g, '&#39;');
+  return `
+    <button type="button" data-pantry-group-view="${view}" data-pantry-group-key="${_pcEsc(groupKey)}" onclick="pantryGroupToggle('${view}', '${gEsc}')"
+      class="w-full flex items-center justify-between gap-3 px-4 py-2 bg-zinc-800/80 hover:bg-zinc-800 border-y border-white/[0.08] text-left transition sticky left-0">
+      <span class="flex items-center gap-2 min-w-0">
+        <span class="text-slate-400 transition-transform duration-150 ${isCollapsed ? '' : 'rotate-90'}">${typeof uiIcon === 'function' ? uiIcon('chevron', 'w-3.5 h-3.5') : '›'}</span>
+        <span class="text-xs font-semibold text-white truncate">${_pcEsc(label)}</span>
+        <span class="px-1.5 py-0.5 rounded-md bg-zinc-900/90 border border-white/10 text-[10px] font-semibold tabular-nums text-zinc-300">${count}</span>
+      </span>
+      <span class="text-xs font-semibold tabular-nums text-cyan-300 whitespace-nowrap shrink-0">${subtotalHtml}</span>
+    </button>`;
+}
+
+function pantryFilterEmpty(view) {
+  return { dims: {}, toggles: {}, dateFrom: '', dateTo: '' };
+}
+
+function pantryFilterLoad(view) {
+  const def = PANTRY_FILTER_DEFS[view];
+  const empty = pantryFilterEmpty(view);
+  if (!def) return empty;
+  const validDims = new Set((def.dims || []).map(d => d.key));
+  const validToggles = new Set((def.toggles || []).map(t => t.key));
+  const key = PANTRY_FILTER_STORAGE_KEYS[view];
+  if (!key || typeof localStorage === 'undefined') return empty;
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return empty;
+    const p = JSON.parse(raw);
+    if (!p || typeof p !== 'object') return empty;
+    if (p.dims && typeof p.dims === 'object') {
+      Object.keys(p.dims).forEach(dk => {
+        if (!validDims.has(dk)) return;
+        const arr = Array.isArray(p.dims[dk]) ? p.dims[dk].map(x => String(x)).filter(Boolean) : [];
+        if (arr.length) empty.dims[dk] = arr;
+      });
+    }
+    if (p.toggles && typeof p.toggles === 'object') {
+      Object.keys(p.toggles).forEach(tk => {
+        if (validToggles.has(tk) && p.toggles[tk] === true) empty.toggles[tk] = true;
+      });
+    }
+    if (def.hasDateRange) {
+      if (typeof p.dateFrom === 'string') empty.dateFrom = p.dateFrom;
+      if (typeof p.dateTo === 'string') empty.dateTo = p.dateTo;
+    }
+  } catch (e) {}
+  return empty;
+}
+
+function pantryFilterSave(view, stateObj) {
+  const key = PANTRY_FILTER_STORAGE_KEYS[view];
+  if (!key || typeof localStorage === 'undefined') return;
+  try { localStorage.setItem(key, JSON.stringify(stateObj)); } catch (e) {}
+}
+
+function pantryFilterActiveCount(view) {
+  const f = pantryFilterLoad(view);
+  let n = 0;
+  Object.keys(f.dims || {}).forEach(k => { if (Array.isArray(f.dims[k]) && f.dims[k].length) n++; });
+  Object.keys(f.toggles || {}).forEach(k => { if (f.toggles[k]) n++; });
+  if (f.dateFrom) n++;
+  if (f.dateTo) n++;
+  return n;
+}
+
+function pantryFilterToggleDimVal(view, dimKey, val, checked) {
+  const f = pantryFilterLoad(view);
+  const cur = new Set(Array.isArray(f.dims[dimKey]) ? f.dims[dimKey] : []);
+  if (checked) cur.add(val);
+  else cur.delete(val);
+  if (cur.size) f.dims[dimKey] = Array.from(cur);
+  else delete f.dims[dimKey];
+  pantryFilterSave(view, f);
+  pantryFilterAfterChange(view);
+}
+
+function pantryFilterSetToggle(view, toggleKey, checked) {
+  const f = pantryFilterLoad(view);
+  if (checked) f.toggles[toggleKey] = true;
+  else delete f.toggles[toggleKey];
+  pantryFilterSave(view, f);
+  pantryFilterAfterChange(view);
+}
+
+function pantryFilterSetDate(view, bound, val) {
+  const f = pantryFilterLoad(view);
+  if (bound === 'from') f.dateFrom = String(val || '');
+  if (bound === 'to') f.dateTo = String(val || '');
+  pantryFilterSave(view, f);
+  pantryFilterAfterChange(view);
+}
+
+function pantryFilterClearDim(view, dimKey) {
+  const f = pantryFilterLoad(view);
+  delete f.dims[dimKey];
+  pantryFilterSave(view, f);
+  pantryFilterAfterChange(view);
+}
+
+function pantryFilterReset(view) {
+  pantryFilterSave(view, pantryFilterEmpty(view));
+  pantryFilterAfterChange(view, true);
+}
+
+function pantryFilterAfterChange(view, refreshMenu) {
+  if (view === 'items' && typeof matDirRefresh === 'function') matDirRefresh();
+  if (view === 'docs' && typeof invDocRefresh === 'function') invDocRefresh();
+  pantryFilterSyncUi(view, refreshMenu);
+}
+
+function pantryFilterMatchesItem(entry, f) {
+  if (!f) return true;
+  const def = PANTRY_FILTER_DEFS.items;
+  const dims = f.dims || {};
+  for (const dk of Object.keys(dims)) {
+    const allowed = dims[dk];
+    if (!Array.isArray(allowed) || !allowed.length) continue;
+    const dDef = def.dims.find(x => x.key === dk);
+    if (!dDef) continue;
+    const val = dDef.get(entry);
+    if (!allowed.includes(val)) return false;
+  }
+  const tog = f.toggles || {};
+  const { m, it } = entry;
+  const isRec = m && m.materialType === 'RECIPE';
+  if (tog.archive && !(it && it.archived === true && it.is_deleted !== true)) return false;
+  if (tog.trash && !(it && it.is_deleted === true)) return false;
+  if (!tog.archive && !tog.trash) {
+    if (it && typeof invIsActiveItem === 'function' && !invIsActiveItem(it)) return false;
+  }
+  if (tog.in_stock && !(isRec ? Number(m.stockQuantity) > 0 : (it && Number(it.currentGrams) > 0))) return false;
+  if (tog.low_stock) {
+    const isPharm = !isRec && it && typeof phIsPharmacyItem === 'function' && phIsPharmacyItem(it, m);
+    const min = it ? (typeof phMinStock === 'function' ? phMinStock(it) : (Number(it.minThresholdGrams) || 0)) : 0;
+    const stock = it ? Number(it.currentGrams) || 0 : 0;
+    const isLow = !isRec && it && (isPharm ? (typeof phNeedsReorder === 'function' && phNeedsReorder(it)) : (min > 0 ? stock <= min : stock <= 0));
+    if (!isLow) return false;
+  }
+  if (tog.no_price && typeof matHasPrice === 'function' && matHasPrice(m, it)) return false;
+  if (tog.no_nutr && (isRec || (m && m.nonFood) || (typeof matHasMacros === 'function' && matHasMacros(m)))) return false;
+  if (tog.no_barcode && (isRec || (m && m.id && typeof matEansOf === 'function' && matEansOf(m.id).length > 0))) return false;
+  return true;
+}
+
+function pantryFilterMatchesDoc(d, f) {
+  if (!f) return true;
+  const def = PANTRY_FILTER_DEFS.docs;
+  const dims = f.dims || {};
+  for (const dk of Object.keys(dims)) {
+    const allowed = dims[dk];
+    if (!Array.isArray(allowed) || !allowed.length) continue;
+    const dDef = def.dims.find(x => x.key === dk);
+    if (!dDef) continue;
+    const val = dDef.get(d);
+    if (!allowed.includes(val)) return false;
+  }
+  const pd = String(_pcPick(d, 'postingDate', 'posting_date') || '');
+  if (f.dateFrom && (!pd || pd < f.dateFrom)) return false;
+  if (f.dateTo && (!pd || pd > f.dateTo)) return false;
+  return true;
+}
+
+function pantryFilterDataset(view) {
+  if (view === 'items') {
+    const mats = Array.isArray(state.materials) ? state.materials : [];
+    return mats.map(m => ({ m, it: typeof matInvItem === 'function' ? matInvItem(m) : null }));
+  }
+  if (view === 'docs') {
+    return typeof invDocs === 'function' ? invDocs() : (Array.isArray(state.materialDocuments) ? state.materialDocuments : []);
+  }
+  return [];
+}
+
+function pantryFilterBuildBodyHtml(view) {
+  const def = PANTRY_FILTER_DEFS[view];
+  if (!def) return '';
+  const f = pantryFilterLoad(view);
+  const rows = pantryFilterDataset(view);
+  let html = '';
+  if (def.toggles && def.toggles.length) {
+    html += `<div class="space-y-1 pb-2 border-b border-white/[0.06]">
+      <div class="px-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400">Schnellfilter</div>
+      <div class="flex flex-wrap gap-1.5">
+        ${def.toggles.map(tg => {
+          const on = !!(f.toggles && f.toggles[tg.key]);
+          return `<button type="button" onclick="pantryFilterSetToggle('${view}','${tg.key}', ${!on})"
+            class="px-2.5 py-1 rounded-lg border text-[11px] font-semibold transition ${on ? 'bg-cyan-500 text-zinc-950 border-cyan-500' : 'bg-zinc-800/80 border-border text-zinc-300 hover:text-white'}">${_pcEsc(tg.label)}</button>`;
+        }).join('')}
+      </div>
+    </div>`;
+  }
+  if (def.hasDateRange) {
+    html += `<div class="space-y-1.5 pb-2 border-b border-white/[0.06]">
+      <div class="px-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400">Zeitraum (Buchungsdatum)</div>
+      <div class="grid grid-cols-2 gap-2">
+        <input type="date" value="${_pcEsc(f.dateFrom || '')}" onchange="pantryFilterSetDate('${view}','from', this.value)" aria-label="Datum von"
+          class="w-full px-2 py-1.5 rounded-lg bg-zinc-950 border border-border text-xs text-zinc-200 outline-none focus:border-cyan-500" />
+        <input type="date" value="${_pcEsc(f.dateTo || '')}" onchange="pantryFilterSetDate('${view}','to', this.value)" aria-label="Datum bis"
+          class="w-full px-2 py-1.5 rounded-lg bg-zinc-950 border border-border text-xs text-zinc-200 outline-none focus:border-cyan-500" />
+      </div>
+    </div>`;
+  }
+  html += (def.dims || []).map(dim => {
+    const counts = new Map();
+    rows.forEach(r => {
+      const v = dim.get(r);
+      counts.set(v, (counts.get(v) || 0) + 1);
+    });
+    const selected = new Set(Array.isArray(f.dims[dim.key]) ? f.dims[dim.key] : []);
+    selected.forEach(v => { if (!counts.has(v)) counts.set(v, 0); });
+    if (!counts.size) return '';
+    const entries = Array.from(counts.entries()).sort((a, b) => {
+      if (a[0] === PANTRY_EMPTY_VAL) return 1;
+      if (b[0] === PANTRY_EMPTY_VAL) return -1;
+      return b[1] - a[1] || String(a[0]).localeCompare(String(b[0]), 'de');
+    });
+    return `
+      <details class="group/f border-b border-white/[0.06] last:border-b-0 py-1"${selected.size ? ' open' : ''}>
+        <summary class="cursor-pointer list-none [&::-webkit-details-marker]:hidden flex items-center justify-between gap-2 px-1 py-1.5 text-xs font-semibold text-zinc-200 hover:text-white">
+          <span class="flex items-center gap-1.5">
+            <span>${_pcEsc(dim.label)}</span>
+            ${selected.size ? `<span class="px-1.5 py-0.5 rounded-full bg-cyan-500/20 text-cyan-300 text-[10px] font-bold">${selected.size}</span>` : ''}
+          </span>
+          <span class="text-slate-500 text-[10px] transition-transform group-open/f:rotate-90">›</span>
+        </summary>
+        <div class="max-h-40 overflow-y-auto pl-1 pr-1 pb-1.5 space-y-0.5">
+          ${entries.map(([val, cnt]) => {
+            const on = selected.has(val);
+            const lbl = _pantryDimLabel(val, dim.type);
+            const vEsc = _pcEsc(val).replace(/'/g, '&#39;');
+            return `<label class="flex items-center justify-between gap-2 px-2 py-1 rounded-lg text-xs cursor-pointer hover:bg-white/[0.06] transition">
+              <span class="flex items-center gap-2 min-w-0">
+                <input type="checkbox" ${on ? 'checked' : ''} onchange="pantryFilterToggleDimVal('${view}','${dim.key}','${vEsc}', this.checked)"
+                  class="w-3.5 h-3.5 rounded border-zinc-600 bg-zinc-900 accent-cyan-500 shrink-0" />
+                <span class="truncate ${val === PANTRY_EMPTY_VAL ? 'text-slate-400 italic' : 'text-zinc-200'}">${_pcEsc(lbl)}</span>
+              </span>
+              <span class="text-[10px] tabular-nums text-slate-500 shrink-0">${cnt}</span>
+            </label>`;
+          }).join('')}
+        </div>
+      </details>`;
+  }).join('');
+  return html;
+}
+
+function pantryActiveFilterTagsHtml(view) {
+  const def = PANTRY_FILTER_DEFS[view];
+  if (!def) return '';
+  const f = pantryFilterLoad(view);
+  const tags = [];
+  Object.keys(f.dims || {}).forEach(dk => {
+    const arr = f.dims[dk];
+    if (!Array.isArray(arr) || !arr.length) return;
+    const dDef = (def.dims || []).find(x => x.key === dk);
+    const dimLbl = dDef ? dDef.label : dk;
+    const valLbl = arr.map(v => _pantryDimLabel(v, dDef && dDef.type)).join(', ');
+    tags.push(`<span class="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-cyan-500/15 border border-cyan-500/35 text-[11px] text-cyan-200">
+      <span class="text-cyan-400/80">${_pcEsc(dimLbl)}:</span>
+      <span class="font-medium max-w-[160px] truncate">${_pcEsc(valLbl)}</span>
+      <button type="button" onclick="pantryFilterClearDim('${view}','${dk}')" aria-label="${_pcEsc(dimLbl)} entfernen" class="ml-0.5 text-cyan-300/80 hover:text-white">×</button>
+    </span>`);
+  });
+  Object.keys(f.toggles || {}).forEach(tk => {
+    if (!f.toggles[tk]) return;
+    const tDef = (def.toggles || []).find(x => x.key === tk);
+    tags.push(`<span class="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-cyan-500/15 border border-cyan-500/35 text-[11px] text-cyan-200">
+      <span class="font-medium">${_pcEsc(tDef ? tDef.label : tk)}</span>
+      <button type="button" onclick="pantryFilterSetToggle('${view}','${tk}', false)" aria-label="Entfernen" class="ml-0.5 text-cyan-300/80 hover:text-white">×</button>
+    </span>`);
+  });
+  if (f.dateFrom) {
+    tags.push(`<span class="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-cyan-500/15 border border-cyan-500/35 text-[11px] text-cyan-200">
+      <span>Ab ${_pcEsc(f.dateFrom)}</span>
+      <button type="button" onclick="pantryFilterSetDate('${view}','from','')" aria-label="Entfernen" class="ml-0.5 text-cyan-300/80 hover:text-white">×</button>
+    </span>`);
+  }
+  if (f.dateTo) {
+    tags.push(`<span class="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-cyan-500/15 border border-cyan-500/35 text-[11px] text-cyan-200">
+      <span>Bis ${_pcEsc(f.dateTo)}</span>
+      <button type="button" onclick="pantryFilterSetDate('${view}','to','')" aria-label="Entfernen" class="ml-0.5 text-cyan-300/80 hover:text-white">×</button>
+    </span>`);
+  }
+  if (!tags.length) return '';
+  return `<div class="hidden md:flex items-center gap-1.5 flex-wrap pt-0.5">${tags.join('')}<button type="button" onclick="pantryFilterReset('${view}')" class="px-2 py-1 rounded-lg text-[11px] font-semibold text-zinc-400 hover:text-white underline">Alle zurücksetzen</button></div>`;
+}
+
+function pantryFilterSyncUi(view, rebuildBody) {
+  if (typeof document === 'undefined') return;
+  const cnt = pantryFilterActiveCount(view);
+  const btn = document.getElementById(`pantryFilterBtn_${view}`);
+  if (btn) {
+    btn.className = `shrink-0 min-h-[40px] inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-semibold whitespace-nowrap transition ${cnt > 0 ? 'bg-cyan-500/15 border-cyan-500/40 text-cyan-300 hover:bg-cyan-500/25' : 'bg-card border-border text-zinc-300 hover:text-white hover:bg-cardHover'}`;
+    const lbl = btn.querySelector('.pantry-filter-lbl');
+    if (lbl) lbl.textContent = cnt > 0 ? `Filter (${cnt})` : 'Filter';
+  }
+  const tagsEl = document.getElementById(`pantryFilterTags_${view}`);
+  if (tagsEl) tagsEl.innerHTML = pantryActiveFilterTagsHtml(view);
+  if (rebuildBody) {
+    const bodyEl = document.getElementById(`pantryFilterBody_${view}`);
+    if (bodyEl) bodyEl.innerHTML = pantryFilterBuildBodyHtml(view);
+  }
+}
+
+function pantryFilterCloseAllMenus() {
+  if (!_pantryFilterOpenView) return;
+  ['items', 'docs'].forEach(v => {
+    const menu = document.getElementById(`pantryFilterMenu_${v}`);
+    const btn = document.getElementById(`pantryFilterBtn_${v}`);
+    if (menu) menu.classList.add('hidden');
+    if (btn) btn.setAttribute('aria-expanded', 'false');
+  });
+  _pantryFilterOpenView = null;
+}
+
+function pantryFilterEnsureListeners() {
+  if (_pantryFilterListenersBound || typeof document === 'undefined') return;
+  _pantryFilterListenersBound = true;
+  document.addEventListener('click', ev => {
+    if (!_pantryFilterOpenView) return;
+    const wrap = document.getElementById(`pantryFilterWrap_${_pantryFilterOpenView}`);
+    if (wrap && wrap.contains(ev.target)) return;
+    pantryFilterCloseAllMenus();
+  });
+  document.addEventListener('keydown', ev => {
+    if (ev.key === 'Escape' && _pantryFilterOpenView) pantryFilterCloseAllMenus();
+  });
+}
+
+function pantryFilterToggleMenu(view, ev) {
+  if (ev) { ev.preventDefault(); ev.stopPropagation(); }
+  pantryFilterEnsureListeners();
+  if (typeof pantryColCloseAllMenus === 'function') pantryColCloseAllMenus();
+  const menu = document.getElementById(`pantryFilterMenu_${view}`);
+  const btn = document.getElementById(`pantryFilterBtn_${view}`);
+  if (!menu) return;
+  const wasOpen = _pantryFilterOpenView === view && !menu.classList.contains('hidden');
+  pantryFilterCloseAllMenus();
+  if (wasOpen) return;
+  const bodyEl = document.getElementById(`pantryFilterBody_${view}`);
+  if (bodyEl) bodyEl.innerHTML = pantryFilterBuildBodyHtml(view);
+  menu.classList.remove('hidden');
+  if (btn) btn.setAttribute('aria-expanded', 'true');
+  _pantryFilterOpenView = view;
+}
+
+function pantryFilterPickerHtml(view) {
+  const cnt = pantryFilterActiveCount(view);
+  const isOpen = _pantryFilterOpenView === view;
+  return `
+    <div id="pantryFilterWrap_${view}" class="hidden md:block relative shrink-0">
+      <button id="pantryFilterBtn_${view}" type="button" onclick="pantryFilterToggleMenu('${view}', event)"
+        title="Nach Dimensionen filtern" aria-label="Filter öffnen" aria-haspopup="dialog" aria-expanded="${isOpen ? 'true' : 'false'}"
+        class="shrink-0 min-h-[40px] inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-semibold whitespace-nowrap transition ${cnt > 0 ? 'bg-cyan-500/15 border-cyan-500/40 text-cyan-300 hover:bg-cyan-500/25' : 'bg-card border-border text-zinc-300 hover:text-white hover:bg-cardHover'}">
+        <span class="pantry-filter-lbl">${cnt > 0 ? `Filter (${cnt})` : 'Filter'}</span>
+      </button>
+      <div id="pantryFilterMenu_${view}" role="dialog" aria-label="Filter"
+        class="${isOpen ? '' : 'hidden '}absolute right-0 top-full mt-1.5 z-50 w-80 max-w-[calc(100vw-2rem)] rounded-2xl bg-zinc-900 border border-border shadow-2xl overflow-hidden">
+        <div class="flex items-center justify-between gap-2 px-3.5 py-2.5 border-b border-white/10 bg-white/[0.02]">
+          <div class="text-xs font-semibold text-white">Filter (UND-verknüpft)</div>
+          <button type="button" onclick="pantryFilterCloseAllMenus()" aria-label="Schließen" class="w-6 h-6 rounded-lg hover:bg-zinc-800 text-zinc-400 hover:text-white text-xs flex items-center justify-center transition">✕</button>
+        </div>
+        <div id="pantryFilterBody_${view}" class="max-h-[60vh] overflow-y-auto px-3 py-2 space-y-2">${isOpen ? pantryFilterBuildBodyHtml(view) : ''}</div>
+        <div class="px-3 py-2.5 border-t border-white/10 bg-white/[0.02] flex items-center justify-between gap-2">
+          <button type="button" onclick="pantryFilterReset('${view}')" class="px-3 py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-xs font-semibold text-zinc-200 hover:text-white transition">Alle zurücksetzen</button>
+          <button type="button" onclick="pantryFilterCloseAllMenus()" class="px-3 py-1.5 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/35 text-xs font-semibold text-cyan-300 transition">Fertig</button>
         </div>
       </div>
     </div>`;

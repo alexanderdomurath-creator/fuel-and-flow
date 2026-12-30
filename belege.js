@@ -483,7 +483,7 @@ function invRenderDocs() {
   const chip = (id, label) => `<button type="button" onclick="invDocFilter='${id}'; invDocLimit=40; invDocRefresh(true)"
     class="shrink-0 min-h-[42px] sm:min-h-[36px] px-4 py-2.5 sm:px-3 sm:py-1.5 rounded-xl border text-xs font-semibold whitespace-nowrap transition ${invDocFilter === id ? 'bg-cyan-500 text-zinc-950 border-cyan-500' : 'bg-card border-border text-zinc-300 hover:text-white'}">${label}</button>`;
   const chipsBar = `
-      <div class="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1 -mx-1 px-1 flex-nowrap">
+      <div class="flex md:hidden items-center gap-2 overflow-x-auto no-scrollbar pb-1 -mx-1 px-1 flex-nowrap">
         ${chip('all', typeof t === 'function' ? t('bl.chipAll') : 'Alle')}${hasReceipts ? chip('purchases', typeof t === 'function' ? t('bl.chipPurchases') : 'Einkäufe') : ''}${chip('waste', typeof t === 'function' ? t('bl.chipWaste') : 'Verderb')}${chip('in', typeof t === 'function' ? t('bl.chipIn') : 'Eingänge')}${chip('out', typeof t === 'function' ? t('bl.chipOut') : 'Ausgänge')}${chip('adj', typeof t === 'function' ? t('bl.chipAdj') : 'Korrekturen')}
       </div>`;
   if (invDocFilter === 'purchases' && hasReceipts && typeof invRenderArchive === 'function') {
@@ -500,23 +500,26 @@ function invRenderDocs() {
         <button type="button" onclick="invDocMigrateAsk()" class="w-full sm:w-auto min-h-[42px] px-4 py-2.5 rounded-xl bg-sky-500 hover:bg-sky-400 text-zinc-950 text-xs font-semibold transition">Nachtragen …</button>
       </div>` : '';
   return `
-    <div class="space-y-3">
+    <div class="space-y-2.5">
       ${chipsBar}
       ${banner}
-      <div class="flex flex-col sm:flex-row gap-2.5 w-full">
+      <div class="flex flex-col md:flex-row gap-2 w-full">
         <div class="relative w-full flex-1 min-w-0">
           <span class="absolute left-3.5 top-1/2 -translate-y-1/2 text-zinc-400 pointer-events-none">${uiIcon('search', 'w-4 h-4')}</span>
           <input id="invDocSearch" type="text" value="${invEsc(invDocQ)}" placeholder="${typeof t === 'function' ? t('bl.searchPh') : 'Belegnummer, Text oder Artikel suchen…'}" oninput="invDocQ = this.value; invDocLimit = 40; invDocRefresh()"
-            class="w-full min-h-[42px] pl-10 pr-9 py-2.5 rounded-xl bg-card border border-border text-sm text-white placeholder:text-zinc-500 outline-none focus:border-cyan-500" />
+            class="w-full min-h-[40px] pl-10 pr-9 py-2 rounded-xl bg-card border border-border text-sm text-white placeholder:text-zinc-500 outline-none focus:border-cyan-500" />
           <button id="invDocClearBtn" type="button" onclick="invDocClear()" aria-label="Belegsuche leeren"
             class="${String(invDocQ || '').trim() ? '' : 'hidden '}absolute right-2.5 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full bg-zinc-800 hover:bg-zinc-700 text-zinc-300 hover:text-white text-xs flex items-center justify-center transition">✕</button>
         </div>
-        <div class="flex items-center gap-2 shrink-0">
+        <div class="flex items-center gap-1.5 shrink-0">
           <button id="invDocRevToggle" type="button" onclick="invDocToggleReversals()" aria-pressed="${invDocHideReversals}" title="${typeof t === 'function' ? t('bl.hideRevTitle') : 'Stornierte Belege und Stornobelege aus- oder einblenden'}"
-            class="flex-1 sm:flex-none shrink-0 min-h-[42px] inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl border text-xs font-semibold whitespace-nowrap transition ${invDocHideReversals ? 'bg-cyan-500/15 border-cyan-500/40 text-cyan-300' : 'bg-card border-border text-zinc-400 hover:text-white'}">${uiIcon('ban', 'w-3.5 h-3.5')}<span>${typeof t === 'function' ? t('bl.hideRevLabel') : 'Ohne Storno'}</span></button>
+            class="flex-1 md:flex-none shrink-0 min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-semibold whitespace-nowrap transition ${invDocHideReversals ? 'bg-cyan-500/15 border-cyan-500/40 text-cyan-300' : 'bg-card border-border text-zinc-400 hover:text-white'}">${uiIcon('ban', 'w-3.5 h-3.5')}<span>${typeof t === 'function' ? t('bl.hideRevLabel') : 'Ohne Storno'}</span></button>
+          ${typeof pantryFilterPickerHtml === 'function' ? pantryFilterPickerHtml('docs') : ''}
+          ${typeof pantryGroupSelectHtml === 'function' ? pantryGroupSelectHtml('docs') : ''}
           ${typeof pantryColPickerHtml === 'function' ? pantryColPickerHtml('docs') : ''}
         </div>
       </div>
+      <div id="pantryFilterTags_docs">${typeof pantryActiveFilterTagsHtml === 'function' ? pantryActiveFilterTagsHtml('docs') : ''}</div>
       <div id="invDocList">${invDocRowsHtml()}</div>
     </div>`;
 }
@@ -569,6 +572,12 @@ function invDocMatches(d) {
   if (invDocFilter === 'in' && d.movementType !== 'GR_PURCHASE' && d.movementType !== 'PRODUCTION') return false;
   if (invDocFilter === 'out' && d.movementType !== 'GI_CONSUMPTION' && d.movementType !== 'DIRECT_CONSUMPTION' && d.movementType !== 'PRODUCTION') return false;
   if (invDocFilter === 'adj' && d.movementType !== 'INV_ADJUSTMENT' && d.movementType !== 'REVERSAL') return false;
+  if (typeof pantryFilterLoad === 'function' && typeof pantryFilterMatchesDoc === 'function') {
+    const pf = pantryFilterLoad('docs');
+    if (typeof pantryFilterActiveCount === 'function' && pantryFilterActiveCount('docs') > 0) {
+      if (!pantryFilterMatchesDoc(d, pf)) return false;
+    }
+  }
   const q = invNormalizeText(invDocQ);
   if (!q) return true;
   return invNormalizeText(d.docId).includes(q) || String(d.docId).toLowerCase().includes(String(invDocQ).trim().toLowerCase())
@@ -757,7 +766,7 @@ function invDocRowsHtml() {
     return `<p class="text-xs text-zinc-500 text-center py-6">${typeof t === 'function' ? t('bl.emptyFilter') : 'Keine Belege für diesen Filter.'}</p>`;
   }
   const shown = list.slice(0, invDocLimit);
-  const rows = shown.map(d => {
+  const renderDocRow = d => {
     const sum = invDocSum(d);
     const reversedBy = d.isReversed ? all.find(x => x.movementType === 'REVERSAL' && x.reversedDocId === d.docId) : null;
     const canReassign = !d.isReversed && d.movementType !== 'REVERSAL' && !d.opening;
@@ -874,7 +883,39 @@ function invDocRowsHtml() {
           </div>
         </div>
       </details>`;
-  }).join('');
+  };
+  const grpBy = typeof pantryGroupLoad === 'function' ? pantryGroupLoad('docs') : 'none';
+  let rows = '';
+  if (grpBy !== 'none' && typeof PANTRY_GROUP_DEFS !== 'undefined' && typeof pantryGroupHeaderHtml === 'function') {
+    const gDef = (PANTRY_GROUP_DEFS.docs || []).find(g => g.key === grpBy);
+    if (gDef && typeof gDef.get === 'function') {
+      const buckets = new Map();
+      shown.forEach(d => {
+        const k = gDef.get(d);
+        if (!buckets.has(k)) buckets.set(k, []);
+        buckets.get(k).push(d);
+      });
+      const sortedKeys = Array.from(buckets.keys()).sort((a, b) => {
+        if (a === '__EMPTY__') return 1;
+        if (b === '__EMPTY__') return -1;
+        if (grpBy === 'posting_date' || grpBy === 'month') return String(b).localeCompare(String(a));
+        return String(a).localeCompare(String(b), 'de');
+      });
+      const collapsed = (typeof _pantryCollapsedGroups !== 'undefined' && _pantryCollapsedGroups.docs) ? _pantryCollapsedGroups.docs : new Set();
+      rows = sortedKeys.map(k => {
+        const gList = buckets.get(k);
+        const subtotal = gList.reduce((acc, doc) => acc + (Number(invDocSum(doc)) || 0), 0);
+        const lbl = typeof _pantryDimLabel === 'function' ? _pantryDimLabel(k, gDef.type) : k;
+        const isCol = collapsed.has(k);
+        const head = pantryGroupHeaderHtml('docs', k, lbl, gList.length, invSignedEur(subtotal), isCol);
+        return `<div>${head}${isCol ? '' : gList.map(renderDocRow).join('')}</div>`;
+      }).join('');
+    } else {
+      rows = shown.map(renderDocRow).join('');
+    }
+  } else {
+    rows = shown.map(renderDocRow).join('');
+  }
   invDocAutoOpenId = null;
   const more = list.length > shown.length
     ? `<button type="button" onclick="invDocLimit += 40; invDocRefresh()" class="w-full min-h-[42px] py-2.5 rounded-xl bg-card hover:bg-cardHover border border-border text-xs font-semibold text-sky-300 transition lg:rounded-t-none lg:border-x-0 lg:border-b-0">${typeof t === 'function' ? t('bl.showMore', { next: Math.min(40, list.length - shown.length), left: list.length - shown.length }) : `Weitere ${Math.min(40, list.length - shown.length)} anzeigen (${list.length - shown.length} übrig)`}</button>` : '';
