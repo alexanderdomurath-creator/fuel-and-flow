@@ -1012,7 +1012,7 @@ function dashComputeBalanceModel(ctx) {
       headline: `${fmt(safeEaten)} kcal`,
       subtitle: safeEaten === 0 ? t('dash.nothingLogged') : t('dash.shareOfNeed', { pct: intakePct }),
       detail: safeEaten === 0 ? '' : intakeDetailShort,
-      color: isOverNeed ? '#fb7185' : '#f46b7a'
+      color: isOverNeed ? '#fb7185' : '#f59e0b'
     },
     gap: {
       title: t('dash.openDelta'),
@@ -1116,37 +1116,50 @@ function dashComputeRingSegments(bal) {
 }
 
 /**
- * Berechnet den äußeren Delta-Bogen (Überschuss / Defizit) für den High-Intake-Modus
- * (>= CALORIE_THRESHOLD) als gestrichelte Maßlinie mit End-Ticks und Callout-Label
- * am unteren linken Ringbogen (~7:30 Uhr im -rotate-90 SVG-Koordinatensystem).
+ * Berechnet den inneren Delta-Bogen (Überschuss als leicht versetzte zweite innere
+ * Windung, Defizit als dezente gestrichelte Rest-Lücke auf der inneren Spur).
+ * Der äußere Ring bleibt dadurch strikt die 100-%-Referenz (BMR + Aktivität).
  * Rein, ohne DOM, NaN-sicher.
  */
 function dashComputeIntakeDeltaArc(bal) {
-  if (!bal || !bal.isHighIntakeMode) return null;
+  if (!bal) return null;
   const totalNeed = Number(bal.totalNeed);
   const deltaKcal = Math.round(Number(bal.deltaKcal) || 0);
   if (!Number.isFinite(totalNeed) || totalNeed <= 0 || deltaKcal === 0) return null;
 
   const isSurplus = deltaKcal > 0;
   const absDelta = Math.abs(deltaKcal);
-  // Bogenanteil klemmen, damit Ticks und Callout-Label weder verschwinden noch überlappen
   const rawFrac = absDelta / totalNeed;
-  const spanFrac = Math.min(0.42, Math.max(0.08, rawFrac));
-  const spanRad = spanFrac * 2 * Math.PI;
-  const centerAngle = 1.24 * Math.PI; // ~7:30 Uhr bei -rotate-90 SVG
-  const a1 = centerAngle - spanRad / 2;
-  const a2 = centerAngle + spanRad / 2;
 
+  if (isSurplus) {
+    // Zweite Windung auf der inneren Spur: mind. ~3.5 % sichtbar, max. 100 %
+    const spanFrac = Math.min(1, Math.max(0.035, rawFrac));
+    const spanRad = spanFrac * 2 * Math.PI;
+    return {
+      isSurplus: true,
+      deltaKcal,
+      absDelta,
+      rawFrac,
+      spanFrac,
+      startRad: 0,
+      endRad: spanRad,
+      clamped: rawFrac > 1
+    };
+  }
+
+  // Defizit: verbleibende Lücke auf der inneren Basis-Spur (von intakeRatio bis 1.0)
+  const intakeRatio = Math.min(1, Math.max(0, Number(bal.intakeArcRatio) || 0));
+  const gapFrac = Math.max(0, 1 - intakeRatio);
+  if (gapFrac <= 0.008) return null;
   return {
-    isSurplus,
+    isSurplus: false,
     deltaKcal,
     absDelta,
-    spanFrac,
-    spanRad,
-    centerAngle,
-    a1,
-    a2,
-    clamped: rawFrac > 0.42
+    rawFrac,
+    spanFrac: gapFrac,
+    startRad: intakeRatio * 2 * Math.PI,
+    endRad: 2 * Math.PI,
+    clamped: false
   };
 }
 
@@ -1160,12 +1173,14 @@ function dashRenderCalorieMacroVisualCard(ctx) {
   _dashRingDetails = bal.details;
 
   // Konzentrischer Doppelring (SVG 220x220):
-  // Äußerer Ring (r=94) = Gesamtbedarf aufgeteilt in Grundbedarf (BMR) + Aktivität
-  // Innerer Ring (r=77) = Aufnahme im Verhältnis zum Gesamtbedarf (inkl. Überlauf-Highlight bei >100%)
+  // Äußerer Ring (r=99) = strikt Gesamtbedarf (BMR + Aktivität) als 100-%-Referenz
+  // Innerer Ring (r=82) = Aufnahme (0..100% ruhig einfarbig; Defizit-Lücke gestrichelt)
+  // Zweite innere Windung (r=72) = Überschuss (>100%) klar farblich abgesetzt
   const cx = 110;
   const cy = 110;
-  const outerR = 99; // größerer Radius => mehr lichter Innenraum für die Textgruppe
-  const innerR = 83;
+  const outerR = 99;
+  const innerR = 82;
+  const surplusR = 72;
   const outerCirc = 2 * Math.PI * outerR;
   const innerCirc = 2 * Math.PI * innerR;
 
@@ -1213,46 +1228,45 @@ function dashRenderCalorieMacroVisualCard(ctx) {
       hit: `M ${ptAt(outerR, a1)} A ${outerR} ${outerR} 0 ${(a2 - a1) > Math.PI ? 1 : 0} 1 ${ptAt(outerR, a2)}`
     };
   }).filter(Boolean);
-  // Trennstrich (radialer Tick-Marker) symmetrisch über die gesamte Breite des äußeren Rings
+  // Trennstrich (radialer Tick-Marker) symmetrisch über die Breite des äußeren Rings
   const tickLines = seg.ticks.map(t => {
     const a = t.frac * 2 * Math.PI;
     const col = t.kind === 'act' ? '#6ee7b7' : '#7dd3fc';
-    const [x1, y1] = ptAt(outerR - 7.5, a).split(' ');
-    const [x2, y2] = ptAt(outerR + 7.5, a).split(' ');
-    return `<line class="tel-ring-tick" data-seg-visual="tick" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${col}" stroke-width="2.8" stroke-opacity="0.98" stroke-linecap="round" filter="url(#telOuterGlow)" pointer-events="none" />`;
+    const [x1, y1] = ptAt(outerR - 6.5, a).split(' ');
+    const [x2, y2] = ptAt(outerR + 6.5, a).split(' ');
+    return `<line class="tel-ring-tick" data-seg-visual="tick" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${col}" stroke-width="2.6" stroke-opacity="0.98" stroke-linecap="round" filter="url(#telOuterGlow)" pointer-events="none" />`;
   }).join('');
 
   const intakeLen = bal.intakeArcRatio > 0 ? Math.max(2, innerCirc * Math.min(1, bal.intakeArcRatio)) : 0;
-  const overflowLen = bal.isOverNeed && bal.overflowRatio > 0 ? Math.max(3, innerCirc * Math.min(1, bal.overflowRatio)) : 0;
-  const overflowOffset = bal.isOverNeed ? -(innerCirc * Math.min(1, bal.intakeArcRatio)) : 0;
 
   const loc = typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE';
   const fmt = n => Math.round(Number(n) || 0).toLocaleString(loc);
   const isHighIntakeMode = !!bal.isHighIntakeMode;
   const deltaArc = dashComputeIntakeDeltaArc(bal);
-  const deltaAccent = deltaArc
-    ? (deltaArc.isSurplus
-      ? { stroke: '#fb7185', fill: '#fb7185', tick: '#fda4af', text: '#fda4af', filter: 'url(#telDeltaGlow)' }
-      : { stroke: '#22d3ee', fill: '#38bdf8', tick: '#7dd3fc', text: '#67e8f9', filter: 'url(#telOuterGlow)' })
-    : null;
-  const deltaLabelText = deltaArc ? `${bal.deltaSign}${fmt(deltaArc.absDelta)} kcal` : '';
-  const deltaArcSvg = deltaArc ? (() => {
-    const dFill = gapSector(GAP_FILL_HW, deltaArc.a1, deltaArc.a2);
-    const dBorder = gapSector(GAP_BORDER_HW, deltaArc.a1, deltaArc.a2);
-    const bracketR = outerR + 8.5;
-    const large = deltaArc.spanRad > Math.PI ? 1 : 0;
-    const tIn = outerR - 5.5;
-    const tOut = outerR + 11.5;
-    const [t1x1, t1y1] = ptAt(tIn, deltaArc.a1).split(' ');
-    const [t1x2, t1y2] = ptAt(tOut, deltaArc.a1).split(' ');
-    const [t2x1, t2y1] = ptAt(tIn, deltaArc.a2).split(' ');
-    const [t2x2, t2y2] = ptAt(tOut, deltaArc.a2).split(' ');
-    const [lx1, ly1] = ptAt(outerR + GAP_BORDER_HW, deltaArc.centerAngle).split(' ');
-    const [lx2, ly2] = ptAt(bracketR + 7.5, deltaArc.centerAngle).split(' ');
-    const [tx, ty] = ptAt(bracketR + 11, deltaArc.centerAngle).split(' ');
-    const dHit = `M ${ptAt(outerR + 2, deltaArc.a1)} A ${outerR + 2} ${outerR + 2} 0 ${large} 1 ${ptAt(outerR + 2, deltaArc.a2)}`;
-    return { dFill, dBorder, t1x1, t1y1, t1x2, t1y2, t2x1, t2y1, t2x2, t2y2, lx1, ly1, lx2, ly2, tx, ty, dHit };
-  })() : null;
+  const arcPath = (r, a1, a2) => {
+    const span = a2 - a1;
+    if (!(span > 0.01)) return '';
+    if (span >= 2 * Math.PI - 0.02) {
+      // Vollkreis als zwei Halbkreise (vermeidet kollabierende Start-/Endpunkte)
+      const mid = a1 + Math.PI;
+      return `M ${ptAt(r, a1)} A ${r} ${r} 0 1 1 ${ptAt(r, mid)} A ${r} ${r} 0 1 1 ${ptAt(r, a1 + 2 * Math.PI - 0.01)}`;
+    }
+    const large = span > Math.PI ? 1 : 0;
+    return `M ${ptAt(r, a1)} A ${r} ${r} 0 ${large} 1 ${ptAt(r, a2)}`;
+  };
+  const surplusArcPath = (deltaArc && deltaArc.isSurplus)
+    ? arcPath(surplusR, deltaArc.startRad, deltaArc.endRad)
+    : '';
+  const deficitArcPath = (deltaArc && !deltaArc.isSurplus) ? (() => {
+    // Leichte Lücke zu den Round-Caps des Basis-Aufnahme-Bogens (3.5px Cap + ~3px Spalt)
+    const capInset = bal.intakeArcRatio > 0 ? 7.0 / innerR : 0.04;
+    const endInset = bal.intakeArcRatio > 0 ? 7.0 / innerR : 0.04;
+    const a1 = deltaArc.startRad + capInset;
+    const a2 = deltaArc.endRad - endInset;
+    if (!(a2 > a1 + 0.04)) return '';
+    return arcPath(innerR, a1, a2);
+  })() : '';
+  const show100Mark = bal.isOverNeed;
 
   const totalExpenditure = Number.isFinite(Number(bal.totalExpenditure)) ? Math.max(0, Math.round(Number(bal.totalExpenditure))) : Math.max(0, Math.round(Number(bal.totalNeed) || 0));
   const totalNeedFmt = fmt(totalExpenditure);
@@ -1344,8 +1358,8 @@ function dashRenderCalorieMacroVisualCard(ctx) {
           </div>
         </div>
 
-        <!-- Corner Callouts (klick- & hoverbar für schnellen Zugriff, auch bei 0 kcal Aktivität) -->
-        <div class="grid grid-cols-3 items-start gap-1 sm:gap-2 -mb-1">
+        <!-- Compact Corner Callouts: nah am Ring, auch auf breiten Desktop-Screens -->
+        <div class="w-full max-w-[340px] sm:max-w-[380px] mx-auto grid grid-cols-3 items-start gap-1 sm:gap-2 -mb-0.5">
           <button type="button" data-ring-key="bmr"
             onmouseenter="dashHoverRingDetail('bmr', event)" onmousemove="dashMoveRingDetail('bmr', event)" onmouseleave="dashScheduleHideRingDetail()"
             onclick="dashToggleRingDetail('bmr', event)" onkeydown="dashRingKeydown(event,'bmr')"
@@ -1400,14 +1414,12 @@ function dashRenderCalorieMacroVisualCard(ctx) {
                   <stop offset="100%" stop-color="var(--tel-act-end, #7af5cf)" />
                 </linearGradient>
                 <linearGradient id="telIntakeGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-                  <stop offset="0%" stop-color="#38bdf8" />
-                  <stop offset="40%" stop-color="#fb923c" />
-                  <stop offset="80%" stop-color="#f43f5e" />
-                  <stop offset="100%" stop-color="#fb7185" />
+                  <stop offset="0%" stop-color="#f59e0b" />
+                  <stop offset="100%" stop-color="#fbbf24" />
                 </linearGradient>
                 <linearGradient id="telOverflowGrad" x1="0%" y1="0%" x2="100%" y2="100%">
                   <stop offset="0%" stop-color="#fb7185" />
-                  <stop offset="100%" stop-color="#e11d48" />
+                  <stop offset="100%" stop-color="#f43f5e" />
                 </linearGradient>
                 <filter id="telOuterGlow" filterUnits="userSpaceOnUse" x="-20" y="-20" width="260" height="260">
                   <feGaussianBlur stdDeviation="2.8" result="blur" />
@@ -1444,24 +1456,23 @@ function dashRenderCalorieMacroVisualCard(ctx) {
               <!-- Trennstrich zwischen erfasstem und noch offenem Teil -->
               ${tickLines}
 
-              <!-- High-Intake Delta-Overlay (gestrichelter Sektor, End-Ticks & Callout-Label) -->
-              ${deltaArcSvg ? `<g class="tel-seg-visual tel-delta-overlay ${deltaArc.isSurplus ? 'is-surplus' : 'is-deficit'} ${activeKey === 'delta' ? 'is-active' : ''}" data-seg-visual="delta" pointer-events="none">
-                <path d="${deltaArcSvg.dFill}" fill="${deltaAccent.fill}" fill-opacity="0.18" stroke="none" />
-                <path d="${deltaArcSvg.dBorder}" fill="none" stroke="${deltaAccent.stroke}" stroke-opacity="0.88" stroke-width="1.2" stroke-linejoin="round" stroke-dasharray="3.2 2.4" filter="${deltaAccent.filter}" />
-                <line x1="${deltaArcSvg.t1x1}" y1="${deltaArcSvg.t1y1}" x2="${deltaArcSvg.t1x2}" y2="${deltaArcSvg.t1y2}" stroke="${deltaAccent.tick}" stroke-width="1.6" stroke-linecap="round" stroke-opacity="0.92" />
-                <line x1="${deltaArcSvg.t2x1}" y1="${deltaArcSvg.t2y1}" x2="${deltaArcSvg.t2x2}" y2="${deltaArcSvg.t2y2}" stroke="${deltaAccent.tick}" stroke-width="1.6" stroke-linecap="round" stroke-opacity="0.92" />
-                <line x1="${deltaArcSvg.lx1}" y1="${deltaArcSvg.ly1}" x2="${deltaArcSvg.lx2}" y2="${deltaArcSvg.ly2}" stroke="${deltaAccent.stroke}" stroke-width="0.9" stroke-opacity="0.72" />
-                <text class="tel-delta-callout-text" x="${deltaArcSvg.tx}" y="${deltaArcSvg.ty}" transform="rotate(90 ${deltaArcSvg.tx} ${deltaArcSvg.ty})" text-anchor="end" dominant-baseline="middle" fill="${deltaAccent.text}">${deltaLabelText}</text>
-              </g>` : ''}
+              <!-- Inner Continuous Track (100-%-Spur der Aufnahme) -->
+              <circle cx="${cx}" cy="${cy}" r="${innerR}" fill="none" stroke="rgba(255,255,255,0.06)" stroke-width="5" />
 
-              <!-- Inner Continuous Track & Aufnahme Arc -->
-              <circle cx="${cx}" cy="${cy}" r="${innerR}" fill="none" stroke="rgba(255,255,255,0.06)" stroke-width="3.5" />
+              <!-- Defizit-Lücke (<100%) dezent gestrichelt auf der inneren Spur -->
+              ${deficitArcPath ? `<path class="tel-seg-visual tel-deficit-arc ${activeKey === 'delta' ? 'is-active' : ''}" data-seg-visual="delta"
+                d="${deficitArcPath}" fill="none" stroke="#22d3ee" stroke-opacity="0.62" stroke-width="3.2" stroke-linecap="round" stroke-dasharray="3.8 4.2" />` : ''}
+
+              <!-- Aufnahme Basis-Bogen (0..100% ruhig in Amber) -->
               ${intakeLen > 0 ? `<circle class="tel-seg-visual ${activeKey === 'intake' ? 'is-active' : ''}" data-seg-visual="intake"
                 cx="${cx}" cy="${cy}" r="${innerR}" fill="none" stroke="url(#telIntakeGrad)" stroke-width="7" stroke-linecap="round"
                 stroke-dasharray="${intakeLen.toFixed(2)} ${innerCirc.toFixed(2)}" stroke-dashoffset="0" filter="url(#telInnerGlow)" />` : ''}
-              ${overflowLen > 0 ? `<circle class="tel-seg-visual ${activeKey === 'intake' ? 'is-active' : ''}" data-seg-visual="intake"
-                cx="${cx}" cy="${cy}" r="${innerR}" fill="none" stroke="url(#telOverflowGrad)" stroke-width="7.5" stroke-linecap="round"
-                stroke-dasharray="${overflowLen.toFixed(2)} ${innerCirc.toFixed(2)}" stroke-dashoffset="${overflowOffset.toFixed(2)}" opacity="0.92" />` : ''}
+
+              <!-- Überschuss (>100%): sauber abgesetzte zweite innere Windung + 100-%-Marke bei 12 Uhr -->
+              ${surplusArcPath ? `<circle cx="${cx}" cy="${cy}" r="${surplusR}" fill="none" stroke="rgba(251,113,133,0.12)" stroke-width="4.5" />
+              <path class="tel-seg-visual tel-surplus-coil ${activeKey === 'delta' ? 'is-active' : ''}" data-seg-visual="delta"
+                d="${surplusArcPath}" fill="none" stroke="url(#telOverflowGrad)" stroke-width="5" stroke-linecap="round" stroke-dasharray="5.2 3.8" filter="url(#telDeltaGlow)" />` : ''}
+              ${show100Mark ? `<line class="tel-ring-100-mark" x1="${cx + surplusR - 3.5}" y1="${cy}" x2="${cx + innerR + 4.5}" y2="${cy}" stroke="#fda4af" stroke-width="1.8" stroke-linecap="round" stroke-opacity="0.9" pointer-events="none" />` : ''}
 
               <!-- Transparent Interactive Hit-Areas (Desktop Hover, Mobile Tap & Keyboard) -->
               ${bmrLen > 0 ? `<circle class="tel-seg-hit ${activeKey === 'bmr' ? 'is-active' : ''}" data-ring-key="bmr"
@@ -1490,21 +1501,21 @@ function dashRenderCalorieMacroVisualCard(ctx) {
                 onfocus="dashHoverRingDetail('gap', event)" onblur="dashScheduleHideRingDetail()"
                 onclick="dashToggleRingDetail('gap', event)" onkeydown="dashRingKeydown(event,'gap')" />`).join('')}
 
-              ${deltaArcSvg ? `<path class="tel-seg-hit ${activeKey === 'delta' ? 'is-active' : ''}" data-ring-key="delta"
-                d="${deltaArcSvg.dHit}" fill="none" stroke="transparent" stroke-width="20"
-                role="button" tabindex="0" aria-label="${escapeHtmlAttr(t('dash.diffAria', { sign: bal.deltaSign, val: fmt(bal.deltaAbs), word: bal.deltaWord }))}"
-                aria-pressed="${_dashRingState.active === 'delta' ? 'true' : 'false'}"
-                onmouseenter="dashHoverRingDetail('delta', event)" onmousemove="dashMoveRingDetail('delta', event)" onmouseleave="dashScheduleHideRingDetail()"
-                onfocus="dashHoverRingDetail('delta', event)" onblur="dashScheduleHideRingDetail()"
-                onclick="dashToggleRingDetail('delta', event)" onkeydown="dashRingKeydown(event,'delta')" />` : ''}
-
               <circle class="tel-seg-hit ${activeKey === 'intake' ? 'is-active' : ''}" data-ring-key="intake"
-                cx="${cx}" cy="${cy}" r="${innerR}" fill="none" stroke="transparent" stroke-width="18"
+                cx="${cx}" cy="${cy}" r="${innerR}" fill="none" stroke="transparent" stroke-width="16"
                 role="button" tabindex="0" aria-label="${escapeHtmlAttr(t('dash.intakeAria', { val: eatenFmt, pct: bal.intakePct }))}"
                 aria-pressed="${_dashRingState.active === 'intake' ? 'true' : 'false'}"
                 onmouseenter="dashHoverRingDetail('intake', event)" onmousemove="dashMoveRingDetail('intake', event)" onmouseleave="dashScheduleHideRingDetail()"
                 onfocus="dashHoverRingDetail('intake', event)" onblur="dashScheduleHideRingDetail()"
                 onclick="dashToggleRingDetail('intake', event)" onkeydown="dashRingKeydown(event,'intake')" />
+
+              ${(surplusArcPath || deficitArcPath) ? `<path class="tel-seg-hit ${activeKey === 'delta' ? 'is-active' : ''}" data-ring-key="delta"
+                d="${surplusArcPath || deficitArcPath}" fill="none" stroke="transparent" stroke-width="14"
+                role="button" tabindex="0" aria-label="${escapeHtmlAttr(t('dash.diffAria', { sign: bal.deltaSign, val: fmt(bal.deltaAbs), word: bal.deltaWord }))}"
+                aria-pressed="${_dashRingState.active === 'delta' ? 'true' : 'false'}"
+                onmouseenter="dashHoverRingDetail('delta', event)" onmousemove="dashMoveRingDetail('delta', event)" onmouseleave="dashScheduleHideRingDetail()"
+                onfocus="dashHoverRingDetail('delta', event)" onblur="dashScheduleHideRingDetail()"
+                onclick="dashToggleRingDetail('delta', event)" onkeydown="dashRingKeydown(event,'delta')" />` : ''}
             </svg>
 
             <!-- Center Content: High-Intake (Aufnahme) oder Bedarf im Fokus -->
@@ -1524,7 +1535,7 @@ function dashRenderCalorieMacroVisualCard(ctx) {
                 <span class="telemetry-ring-label font-semibold text-cyan-300/95 truncate max-w-full">${escapeHtmlAttr(bal.isExpected ? t('dash.expectedNeed') : t('dash.totalNeed'))}</span>
                 ${showActual ? `<span class="telemetry-ring-actual text-zinc-400 tabular-nums whitespace-nowrap">${escapeHtmlAttr(t('dash.currentInlineColon', { val: actualFmt }))}</span>` : ''}
                 <span class="telemetry-ring-intake text-zinc-300 tabular-nums whitespace-nowrap">
-                  <span class="font-bold text-rose-300">${eatenFmt} kcal</span> ${escapeHtmlAttr(t('dash.intake'))}
+                  <span class="font-bold text-amber-300">${eatenFmt} kcal</span> ${escapeHtmlAttr(t('dash.intake'))}
                 </span>
               `}
               <button type="button" data-ring-key="delta"
