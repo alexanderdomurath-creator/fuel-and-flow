@@ -511,8 +511,11 @@ function invRenderDocs() {
           <button id="invDocClearBtn" type="button" onclick="invDocClear()" aria-label="Belegsuche leeren"
             class="${String(invDocQ || '').trim() ? '' : 'hidden '}absolute right-2.5 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full bg-zinc-800 hover:bg-zinc-700 text-zinc-300 hover:text-white text-xs flex items-center justify-center transition">✕</button>
         </div>
-        <button id="invDocRevToggle" type="button" onclick="invDocToggleReversals()" aria-pressed="${invDocHideReversals}" title="${typeof t === 'function' ? t('bl.hideRevTitle') : 'Stornierte Belege und Stornobelege aus- oder einblenden'}"
-          class="shrink-0 min-h-[42px] inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl border text-xs font-semibold whitespace-nowrap transition ${invDocHideReversals ? 'bg-cyan-500/15 border-cyan-500/40 text-cyan-300' : 'bg-card border-border text-zinc-400 hover:text-white'}">${uiIcon('ban', 'w-3.5 h-3.5')}<span>${typeof t === 'function' ? t('bl.hideRevLabel') : 'Ohne Storno'}</span></button>
+        <div class="flex items-center gap-2 shrink-0">
+          <button id="invDocRevToggle" type="button" onclick="invDocToggleReversals()" aria-pressed="${invDocHideReversals}" title="${typeof t === 'function' ? t('bl.hideRevTitle') : 'Stornierte Belege und Stornobelege aus- oder einblenden'}"
+            class="flex-1 sm:flex-none shrink-0 min-h-[42px] inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl border text-xs font-semibold whitespace-nowrap transition ${invDocHideReversals ? 'bg-cyan-500/15 border-cyan-500/40 text-cyan-300' : 'bg-card border-border text-zinc-400 hover:text-white'}">${uiIcon('ban', 'w-3.5 h-3.5')}<span>${typeof t === 'function' ? t('bl.hideRevLabel') : 'Ohne Storno'}</span></button>
+          ${typeof pantryColPickerHtml === 'function' ? pantryColPickerHtml('docs') : ''}
+        </div>
       </div>
       <div id="invDocList">${invDocRowsHtml()}</div>
     </div>`;
@@ -822,6 +825,19 @@ function invDocRowsHtml() {
       dmsRef ? `<span class="px-1.5 py-0.5 rounded-md border border-sky-500/35 bg-sky-500/10 text-[10px] text-sky-300 inline-flex items-center gap-1">${uiIcon('file', 'w-3 h-3')}<span>${typeof t === 'function' ? t('bl.docBadge') : 'Beleg'}</span></span>` : '',
       recBtn
     ].filter(Boolean).join('');
+    const docColRow = { d, sum, itemCount };
+    const docDesktopRowHtml = typeof pantryColDesktopRowHtml === 'function'
+      ? pantryColDesktopRowHtml('docs', docColRow)
+      : `
+          <div class="hidden lg:grid grid-cols-[110px_135px_minmax(0,1fr)_80px_120px_28px] gap-4 items-center px-4 py-3 hover:bg-white/[0.04] transition-colors">
+            <div class="text-sm tabular-nums text-slate-400">${invDocFmtDate(d.postingDate)}</div>
+            <div class="min-w-0 flex items-center">${invDocBadge(d.movementType)}</div>
+            <div class="min-w-0 text-sm font-medium truncate ${d.isReversed ? 'line-through text-zinc-400' : 'text-white'}" title="${invEsc(d.referenceLabel || '–')}">${invEsc(d.referenceLabel || '–')}</div>
+            <div class="text-right text-sm tabular-nums text-slate-400">${itemCount}</div>
+            <div class="text-right text-sm font-semibold tabular-nums text-cyan-300">${invSignedEur(sum)}</div>
+            <div class="flex justify-end text-slate-500 transition-transform duration-150 group-open:rotate-90">${uiIcon('chevron', 'w-4 h-4')}</div>
+          </div>`;
+    const docExtraMobileHtml = typeof pantryColExtraMobileHtml === 'function' ? pantryColExtraMobileHtml('docs', docColRow) : '';
     return `
       <details ontoggle="invDocOnToggle('${invEsc(d.docId)}', this.open)" class="group rounded-xl lg:rounded-none bg-zinc-900/90 lg:bg-transparent border border-border lg:border-0 lg:border-b lg:border-white/[0.06] overflow-hidden ${d.isReversed ? 'opacity-60' : ''}"${isExpanded ? ' open' : ''}>
         <summary class="cursor-pointer list-none [&::-webkit-details-marker]:hidden select-none">
@@ -839,16 +855,10 @@ function invDocRowsHtml() {
             </div>
             <div class="text-[15px] font-semibold leading-snug break-words line-clamp-2 ${d.isReversed ? 'line-through text-zinc-400' : 'text-white'}">${invEsc(d.referenceLabel || '–')}</div>
             <div class="text-xs text-slate-400 tabular-nums">${invDocFmtDate(d.postingDate)} · ${itemCount} Pos.</div>
+            ${docExtraMobileHtml}
           </div>
           <!-- Desktop Data-Table Row (>= lg) -->
-          <div class="hidden lg:grid grid-cols-[110px_135px_minmax(0,1fr)_80px_120px_28px] gap-4 items-center px-4 py-3 hover:bg-white/[0.04] transition-colors">
-            <div class="text-sm tabular-nums text-slate-400">${invDocFmtDate(d.postingDate)}</div>
-            <div class="min-w-0 flex items-center">${invDocBadge(d.movementType)}</div>
-            <div class="min-w-0 text-sm font-medium truncate ${d.isReversed ? 'line-through text-zinc-400' : 'text-white'}" title="${invEsc(d.referenceLabel || '–')}">${invEsc(d.referenceLabel || '–')}</div>
-            <div class="text-right text-sm tabular-nums text-slate-400">${itemCount}</div>
-            <div class="text-right text-sm font-semibold tabular-nums text-cyan-300">${invSignedEur(sum)}</div>
-            <div class="flex justify-end text-slate-500 transition-transform duration-150 group-open:rotate-90">${uiIcon('chevron', 'w-4 h-4')}</div>
-          </div>
+          ${docDesktopRowHtml}
         </summary>
         <div class="px-3.5 sm:px-4 pb-3 pt-2.5 border-t border-white/[0.06] space-y-2">
           <div class="flex items-center gap-1.5 flex-wrap">${metaBadges}</div>
@@ -869,16 +879,19 @@ function invDocRowsHtml() {
   const more = list.length > shown.length
     ? `<button type="button" onclick="invDocLimit += 40; invDocRefresh()" class="w-full min-h-[42px] py-2.5 rounded-xl bg-card hover:bg-cardHover border border-border text-xs font-semibold text-sky-300 transition lg:rounded-t-none lg:border-x-0 lg:border-b-0">${typeof t === 'function' ? t('bl.showMore', { next: Math.min(40, list.length - shown.length), left: list.length - shown.length }) : `Weitere ${Math.min(40, list.length - shown.length)} anzeigen (${list.length - shown.length} übrig)`}</button>` : '';
   return `
-    <div class="w-full lg:rounded-xl lg:bg-zinc-900/60 lg:border lg:border-border lg:overflow-hidden">
-      <div class="hidden lg:grid grid-cols-[110px_135px_minmax(0,1fr)_80px_120px_28px] gap-4 items-center text-xs uppercase tracking-wider text-slate-400 border-b border-white/10 py-2.5 px-4 bg-white/[0.02]">
-        <div>Datum</div>
-        <div>Belegart</div>
-        <div>Belegtext / Material</div>
-        <div class="text-right">Pos.</div>
-        <div class="text-right">Betrag</div>
-        <div></div>
+    <div class="w-full lg:rounded-xl lg:bg-zinc-900/60 lg:border lg:border-border lg:overflow-x-auto">
+      <div class="lg:min-w-full lg:w-max">
+        ${typeof pantryColHeaderHtml === 'function' ? pantryColHeaderHtml('docs') : `
+        <div class="hidden lg:grid grid-cols-[110px_135px_minmax(0,1fr)_80px_120px_28px] gap-4 items-center text-xs uppercase tracking-wider text-slate-400 border-b border-white/10 py-2.5 px-4 bg-white/[0.02]">
+          <div>Datum</div>
+          <div>Belegart</div>
+          <div>Belegtext / Material</div>
+          <div class="text-right">Pos.</div>
+          <div class="text-right">Betrag</div>
+          <div></div>
+        </div>`}
+        <div class="space-y-2.5 lg:space-y-0">${rows}${more}</div>
       </div>
-      <div class="space-y-2.5 lg:space-y-0">${rows}${more}</div>
     </div>`;
 }
 

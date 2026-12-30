@@ -1836,6 +1836,25 @@ function matDirRowsHtml() {
           </div>
         </div>`;
 
+    const colRow = { m, it, isRec, isPharm, isMed, catLabel, stock, stockText, low, unit, kgUnit, x, totalValNum, recCostRaw, priceColHtml, deskTotalCol, phBadges, phQuickBtn };
+    const desktopRowHtml = typeof pantryColDesktopRowHtml === 'function'
+      ? pantryColDesktopRowHtml('items', colRow)
+      : `
+          <div class="hidden lg:grid grid-cols-[minmax(0,1fr)_140px_120px_120px_120px_28px] gap-4 items-center px-4 py-3 hover:bg-white/[0.04] transition-colors">
+            <div class="min-w-0 flex items-center gap-2">
+              ${isRec ? `<span class="shrink-0 px-1.5 py-0.5 rounded-md bg-cyan-500/15 border border-cyan-500/35 text-cyan-300 text-[10px] font-semibold">${typeof t === 'function' ? t('mat.badgeRecipe') : 'Rezept'}</span>` : ''}
+              <span class="text-sm font-medium text-white truncate" title="${invEsc(m.name)}">${invEsc(m.name)}</span>
+              ${matSyncBadgeHtml(m)}
+              ${isPharm && phBadges ? `<span class="inline-flex items-center gap-1 shrink-0">${phBadges}</span>` : ''}
+            </div>
+            <div class="text-xs text-slate-400 truncate" title="${invEsc(catLabel)}">${invEsc(catLabel)}</div>
+            <div class="text-right text-sm tabular-nums ${stock > 0 ? (low ? 'text-cyan-300 font-semibold' : 'text-zinc-200') : 'text-slate-500'}">${invEsc(stockText)}</div>
+            <div class="text-right text-sm">${isRec ? '<span class="text-slate-500">–</span>' : priceColHtml}</div>
+            <div class="text-right text-sm">${phQuickBtn || deskTotalCol}</div>
+            <div class="flex justify-end text-slate-500 transition-transform duration-150 group-open:rotate-90">${typeof uiIcon === 'function' ? uiIcon('chevron', 'w-4 h-4') : '›'}</div>
+          </div>`;
+    const extraMobileHtml = typeof pantryColExtraMobileHtml === 'function' ? pantryColExtraMobileHtml('items', colRow) : '';
+
     return `
       <details ontoggle="matDirOnToggle('${invEsc(rowKey)}', this.open)" class="group rounded-xl lg:rounded-none bg-zinc-900/90 lg:bg-transparent border ${borderCls} lg:border-0 lg:border-b lg:border-white/[0.06] overflow-hidden transition"${isExpanded ? ' open' : ''}>
         <summary class="cursor-pointer list-none [&::-webkit-details-marker]:hidden select-none">
@@ -1853,21 +1872,10 @@ function matDirRowsHtml() {
             </div>
             <div class="text-[15px] font-semibold text-white leading-snug break-words line-clamp-2">${invEsc(m.name)}</div>
             <div class="text-xs text-slate-400 leading-snug">${mobileFooterParts || shortMacroTxt}</div>
+            ${extraMobileHtml}
           </div>
           <!-- Desktop Data-Table Row (>= lg) -->
-          <div class="hidden lg:grid grid-cols-[minmax(0,1fr)_140px_120px_120px_120px_28px] gap-4 items-center px-4 py-3 hover:bg-white/[0.04] transition-colors">
-            <div class="min-w-0 flex items-center gap-2">
-              ${isRec ? `<span class="shrink-0 px-1.5 py-0.5 rounded-md bg-cyan-500/15 border border-cyan-500/35 text-cyan-300 text-[10px] font-semibold">${typeof t === 'function' ? t('mat.badgeRecipe') : 'Rezept'}</span>` : ''}
-              <span class="text-sm font-medium text-white truncate" title="${invEsc(m.name)}">${invEsc(m.name)}</span>
-              ${matSyncBadgeHtml(m)}
-              ${isPharm && phBadges ? `<span class="inline-flex items-center gap-1 shrink-0">${phBadges}</span>` : ''}
-            </div>
-            <div class="text-xs text-slate-400 truncate" title="${invEsc(catLabel)}">${invEsc(catLabel)}</div>
-            <div class="text-right text-sm tabular-nums ${stock > 0 ? (low ? 'text-cyan-300 font-semibold' : 'text-zinc-200') : 'text-slate-500'}">${invEsc(stockText)}</div>
-            <div class="text-right text-sm">${isRec ? '<span class="text-slate-500">–</span>' : priceColHtml}</div>
-            <div class="text-right text-sm">${phQuickBtn || deskTotalCol}</div>
-            <div class="flex justify-end text-slate-500 transition-transform duration-150 group-open:rotate-90">${typeof uiIcon === 'function' ? uiIcon('chevron', 'w-4 h-4') : '›'}</div>
-          </div>
+          ${desktopRowHtml}
         </summary>
         ${detailBody}
       </details>`;
@@ -1876,6 +1884,8 @@ function matDirRowsHtml() {
 
 function matDirRefresh() {
   if (typeof document === 'undefined' || typeof document.getElementById !== 'function') return;
+  const hdr = document.getElementById('matDirHeaderHost');
+  if (hdr && typeof pantryColHeaderHtml === 'function') hdr.innerHTML = pantryColHeaderHtml('items');
   const el = document.getElementById('matDirList');
   if (el) el.innerHTML = matDirRowsHtml();
   const cnt = document.getElementById('matDirCount');
@@ -1961,6 +1971,7 @@ function matRenderDirectory() {
             class="shrink-0 min-h-[42px] min-w-[42px] px-3 py-2 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/35 text-cyan-300 text-xs font-semibold flex items-center justify-center gap-1 transition">${uiIcon('barcode', 'w-4 h-4')}</button>` : ''}
           ${typeof invSetTab === 'function' ? `<button type="button" onclick="invSetTab('maintenance')" title="${typeof t === 'function' ? t('lg.maintBtnTitle') : 'Wartung &amp; Datenpflege'}" aria-label="${typeof t === 'function' ? t('lg.maintBtnAria') : 'Wartung &amp; Datenpflege öffnen'}"
             class="shrink-0 min-h-[42px] min-w-[42px] px-3 py-2 rounded-xl bg-card border border-border text-zinc-300 hover:text-white text-xs font-semibold flex items-center justify-center transition">${uiIcon('wrench', 'w-4 h-4')}</button>` : ''}
+          ${typeof pantryColPickerHtml === 'function' ? pantryColPickerHtml('items') : ''}
         </div>
       </div>
       <div class="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1 -mx-1 px-1 flex-nowrap">
@@ -1969,16 +1980,19 @@ function matRenderDirectory() {
       ${typeof phDirectoryHeaderHtml === 'function' ? phDirectoryHeaderHtml(matDirFilter) : ''}
       ${matDirFilter === 'noprice' && typeof matPriceBatchOpen === 'function' ? `<button type="button" onclick="matPriceBatchOpen()" class="w-full min-h-[42px] py-2.5 px-4 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/35 text-cyan-300 text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition">${uiIcon('euro', 'w-4 h-4')}<span>${typeof t === 'function' ? t('mat.btnMassValuation') : 'KI-Preisermittlung &amp; Plausibilität (Massenfunktion)'}</span></button>` : ''}
       <div id="matDirCount" class="text-xs text-slate-400 px-1">${matDirCountText()}</div>
-      <div class="w-full lg:rounded-xl lg:bg-zinc-900/60 lg:border lg:border-border lg:overflow-hidden">
-        <div class="hidden lg:grid grid-cols-[minmax(0,1fr)_140px_120px_120px_120px_28px] gap-4 items-center text-xs uppercase tracking-wider text-slate-400 border-b border-white/10 py-2.5 px-4 bg-white/[0.02]">
-          <div>Artikel / Material</div>
-          <div>Kategorie</div>
-          <div class="text-right">Bestand</div>
-          <div class="text-right">Ø-Preis</div>
-          <div class="text-right">Gesamtwert</div>
-          <div></div>
+      <div class="w-full lg:rounded-xl lg:bg-zinc-900/60 lg:border lg:border-border lg:overflow-x-auto">
+        <div class="lg:min-w-full lg:w-max">
+          <div id="matDirHeaderHost">${typeof pantryColHeaderHtml === 'function' ? pantryColHeaderHtml('items') : `
+          <div class="hidden lg:grid grid-cols-[minmax(0,1fr)_140px_120px_120px_120px_28px] gap-4 items-center text-xs uppercase tracking-wider text-slate-400 border-b border-white/10 py-2.5 px-4 bg-white/[0.02]">
+            <div>Artikel / Material</div>
+            <div>Kategorie</div>
+            <div class="text-right">Bestand</div>
+            <div class="text-right">Ø-Preis</div>
+            <div class="text-right">Gesamtwert</div>
+            <div></div>
+          </div>`}</div>
+          <div id="matDirList" class="space-y-2.5 lg:space-y-0">${matDirRowsHtml()}</div>
         </div>
-        <div id="matDirList" class="space-y-2.5 lg:space-y-0">${matDirRowsHtml()}</div>
       </div>
     </div>`;
 }

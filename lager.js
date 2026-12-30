@@ -3385,6 +3385,1075 @@ function invRenderMaintenance() {
     </div>`;
 }
 
+// ---------- Dynamische Spaltenauswahl (ALV-Layout) für Pantry -> Items & Docs ----------
+const PANTRY_COL_STORAGE_KEYS = {
+  items: 'fuel_and_flow_pantry_cols_items_v1',
+  docs: 'fuel_and_flow_pantry_cols_docs_v1'
+};
+
+const _pcDash = () => '<span class="text-slate-500">—</span>';
+
+function _pcEsc(v) {
+  return typeof invEsc === 'function' ? invEsc(String(v)) : String(v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+function _pcFmtText(v, opts) {
+  if (v === null || v === undefined) return _pcDash();
+  const s = String(v).trim();
+  if (!s) return _pcDash();
+  const cls = (opts && opts.mono) ? 'font-mono text-xs text-slate-300' : 'text-xs text-slate-300';
+  return `<span class="${cls} truncate" title="${_pcEsc(s)}">${_pcEsc(s)}</span>`;
+}
+
+function _pcFmtBool(v) {
+  if (v === null || v === undefined) return _pcDash();
+  return v
+    ? '<span class="px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/35 text-[10px] font-semibold text-emerald-300">Ja</span>'
+    : '<span class="text-xs text-slate-500">Nein</span>';
+}
+
+function _pcFmtNum(v, suffix = '', dec = 2) {
+  if (v === null || v === undefined || v === '') return _pcDash();
+  const n = Number(v);
+  if (!Number.isFinite(n)) return _pcDash();
+  const loc = typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE';
+  const txt = n.toLocaleString(loc, { maximumFractionDigits: dec });
+  return `<span class="tabular-nums text-xs text-slate-300">${_pcEsc(txt)}${suffix ? ` ${_pcEsc(suffix)}` : ''}</span>`;
+}
+
+function _pcFmtDate(v) {
+  if (v === null || v === undefined || v === '') return _pcDash();
+  const s = String(v).trim();
+  if (!s) return _pcDash();
+  const m = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (m) return `<span class="tabular-nums text-xs text-slate-300">${m[3]}.${m[2]}.${m[1]}</span>`;
+  const dt = new Date(s);
+  if (!Number.isNaN(dt.getTime())) {
+    const loc = typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE';
+    return `<span class="tabular-nums text-xs text-slate-300">${dt.toLocaleDateString(loc)}</span>`;
+  }
+  return _pcFmtText(s);
+}
+
+function _pcFmtDateTime(v) {
+  if (v === null || v === undefined || v === '') return _pcDash();
+  const dt = new Date(v);
+  if (Number.isNaN(dt.getTime())) return _pcFmtDate(v);
+  const loc = typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE';
+  const txt = dt.toLocaleString(loc, { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+  return `<span class="tabular-nums text-xs text-slate-400">${_pcEsc(txt)}</span>`;
+}
+
+function _pcFmtAliases(v) {
+  if (!v) return _pcDash();
+  let arr = v;
+  if (typeof v === 'string') {
+    const trimmed = v.trim();
+    if (!trimmed) return _pcDash();
+    try { arr = JSON.parse(trimmed); } catch (e) { arr = [trimmed]; }
+  }
+  if (!Array.isArray(arr)) return _pcFmtText(arr);
+  const clean = arr.map(x => String(x == null ? '' : x).trim()).filter(Boolean);
+  if (!clean.length) return _pcDash();
+  const joined = clean.join(', ');
+  return `<span class="text-xs text-slate-300 truncate" title="${_pcEsc(joined)}">${_pcEsc(joined)}</span>`;
+}
+
+function _pcPick(obj, ...keys) {
+  if (!obj) return undefined;
+  for (let i = 0; i < keys.length; i++) {
+    const v = obj[keys[i]];
+    if (v !== undefined && v !== null && v !== '') return v;
+  }
+  return undefined;
+}
+
+const PANTRY_COLUMN_DEFS = {
+  items: [
+    // --- Standard (defaultVisible: true) ---
+    {
+      key: 'name',
+      label: 'Artikel / Material',
+      group: 'Standard',
+      defaultVisible: true,
+      locked: true,
+      align: 'left',
+      minWidth: 240,
+      gridTrack: 'minmax(240px,1fr)',
+      render: ({ m, isRec, isPharm, phBadges }) => `
+        <div class="min-w-0 flex items-center gap-2 whitespace-nowrap">
+          ${isRec ? `<span class="shrink-0 px-1.5 py-0.5 rounded-md bg-cyan-500/15 border border-cyan-500/35 text-cyan-300 text-[10px] font-semibold">${typeof t === 'function' ? t('mat.badgeRecipe') : 'Rezept'}</span>` : ''}
+          <span class="text-sm font-medium text-white truncate" title="${_pcEsc(m.name || '')}">${_pcEsc(m.name || '—')}</span>
+          ${typeof matSyncBadgeHtml === 'function' ? matSyncBadgeHtml(m) : ''}
+          ${isPharm && phBadges ? `<span class="inline-flex items-center gap-1 shrink-0">${phBadges}</span>` : ''}
+        </div>`
+    },
+    {
+      key: 'category',
+      label: 'Kategorie',
+      group: 'Standard',
+      defaultVisible: true,
+      locked: false,
+      align: 'left',
+      minWidth: 140,
+      gridTrack: '140px',
+      render: ({ catLabel }) => catLabel && catLabel !== '–'
+        ? `<span class="text-xs text-slate-400 truncate" title="${_pcEsc(catLabel)}">${_pcEsc(catLabel)}</span>`
+        : _pcDash()
+    },
+    {
+      key: 'stock_quantity',
+      label: 'Bestand',
+      group: 'Standard',
+      defaultVisible: true,
+      locked: false,
+      align: 'right',
+      minWidth: 130,
+      gridTrack: '130px',
+      render: ({ m, it, stock, stockText, low }) => {
+        const uLabel = _pcPick(m, 'unitLabel', 'unit_label') || _pcPick(it, 'unitLabel', 'unit_label');
+        const uWeight = _pcPick(m, 'unit_weight_g', 'unitWeightG') || _pcPick(it, 'unit_weight_g', 'unitWeightG');
+        const extra = uLabel || (Number(uWeight) > 0 ? `${Math.round(Number(uWeight))}g/E` : '');
+        const extraHtml = extra ? `<span class="ml-1 text-[10px] text-slate-500">(${_pcEsc(extra)})</span>` : '';
+        return `<span class="text-sm tabular-nums whitespace-nowrap ${stock > 0 ? (low ? 'text-cyan-300 font-semibold' : 'text-zinc-200') : 'text-slate-500'}">${_pcEsc(stockText)}${extraHtml}</span>`;
+      }
+    },
+    {
+      key: 'moving_avg_price',
+      label: 'Ø-Preis',
+      group: 'Standard',
+      defaultVisible: true,
+      locked: false,
+      align: 'right',
+      minWidth: 120,
+      gridTrack: '120px',
+      render: ({ isRec, priceColHtml }) => isRec ? _pcDash() : `<span class="text-sm whitespace-nowrap">${priceColHtml}</span>`
+    },
+    {
+      key: '_total_value',
+      label: 'Gesamtwert',
+      group: 'Standard',
+      defaultVisible: true,
+      locked: false,
+      align: 'right',
+      minWidth: 120,
+      gridTrack: '120px',
+      render: ({ isRec, m, it, totalValNum, phQuickBtn, deskTotalCol }) => {
+        if (phQuickBtn) return phQuickBtn;
+        if (isRec) return deskTotalCol || _pcDash();
+        const sq = Number(_pcPick(m, 'stockQuantity', 'stock_quantity'));
+        const map = Number(_pcPick(m, 'movingAvgPrice', 'moving_avg_price'));
+        const computed = (Number.isFinite(sq) && Number.isFinite(map) && sq > 0 && map > 0)
+          ? (sq * map)
+          : totalValNum;
+        if (computed > 0) {
+          return `<span class="text-sm tabular-nums font-semibold text-white whitespace-nowrap">${invEur(computed)}</span>`;
+        }
+        return _pcDash();
+      }
+    },
+
+    // --- Identifikation & Stamm ---
+    {
+      key: 'article_no',
+      label: 'Art.-Nr.',
+      group: 'Identifikation & Stamm',
+      defaultVisible: false,
+      locked: false,
+      align: 'left',
+      minWidth: 105,
+      render: ({ m }) => {
+        const v = _pcPick(m, 'articleNo', 'article_no');
+        return v !== undefined ? _pcFmtText(v, { mono: true }) : _pcDash();
+      }
+    },
+    {
+      key: 'brand',
+      label: 'Marke',
+      group: 'Identifikation & Stamm',
+      defaultVisible: false,
+      locked: false,
+      align: 'left',
+      minWidth: 130,
+      render: ({ m, it }) => _pcFmtText(_pcPick(m, 'brand') ?? _pcPick(it, 'brand'))
+    },
+    {
+      key: 'material_type',
+      label: 'Materialart',
+      group: 'Identifikation & Stamm',
+      defaultVisible: false,
+      locked: false,
+      align: 'left',
+      minWidth: 110,
+      render: ({ m }) => {
+        const v = _pcPick(m, 'materialType', 'material_type');
+        if (!v) return _pcDash();
+        const isRec = String(v).toUpperCase() === 'RECIPE';
+        return `<span class="px-1.5 py-0.5 rounded border text-[10px] font-semibold ${isRec ? 'bg-cyan-500/15 border-cyan-500/35 text-cyan-300' : 'bg-zinc-800/80 border-border text-zinc-300'}">${_pcEsc(String(v).toUpperCase())}</span>`;
+      }
+    },
+    {
+      key: 'barcode',
+      label: 'Barcode / EAN',
+      group: 'Identifikation & Stamm',
+      defaultVisible: false,
+      locked: false,
+      align: 'left',
+      minWidth: 140,
+      render: ({ m, it }) => _pcFmtText(_pcPick(m, 'barcode') ?? _pcPick(it, 'barcode', 'ean'), { mono: true })
+    },
+    {
+      key: 'key',
+      label: 'Key',
+      group: 'Identifikation & Stamm',
+      defaultVisible: false,
+      locked: false,
+      align: 'left',
+      minWidth: 150,
+      render: ({ m }) => _pcFmtText(_pcPick(m, 'key'), { mono: true })
+    },
+    {
+      key: 'inv_key',
+      label: 'Lager-Key',
+      group: 'Identifikation & Stamm',
+      defaultVisible: false,
+      locked: false,
+      align: 'left',
+      minWidth: 150,
+      render: ({ m, it }) => _pcFmtText(_pcPick(m, 'invKey', 'inv_key') ?? _pcPick(it, 'foodId'), { mono: true })
+    },
+    {
+      key: 'recipe_id',
+      label: 'Rezept-ID',
+      group: 'Identifikation & Stamm',
+      defaultVisible: false,
+      locked: false,
+      align: 'left',
+      minWidth: 140,
+      render: ({ m }) => _pcFmtText(_pcPick(m, 'recipeId', 'recipe_id'), { mono: true })
+    },
+    {
+      key: 'aliases',
+      label: 'Aliase',
+      group: 'Identifikation & Stamm',
+      defaultVisible: false,
+      locked: false,
+      align: 'left',
+      minWidth: 180,
+      render: ({ m }) => _pcFmtAliases(_pcPick(m, 'aliases'))
+    },
+
+    // --- Einheiten & Lager ---
+    {
+      key: 'base_unit',
+      label: 'Basiseinheit',
+      group: 'Einheiten & Lager',
+      defaultVisible: false,
+      locked: false,
+      align: 'left',
+      minWidth: 100,
+      render: ({ m, it }) => _pcFmtText(_pcPick(m, 'baseUnit', 'base_unit') ?? _pcPick(it, 'unit'))
+    },
+    {
+      key: 'unit_label',
+      label: 'Einheitslabel',
+      group: 'Einheiten & Lager',
+      defaultVisible: false,
+      locked: false,
+      align: 'left',
+      minWidth: 115,
+      render: ({ m, it }) => _pcFmtText(_pcPick(m, 'unitLabel', 'unit_label') ?? _pcPick(it, 'unitLabel', 'unit_label'))
+    },
+    {
+      key: 'unit_weight_g',
+      label: 'Stückgewicht',
+      group: 'Einheiten & Lager',
+      defaultVisible: false,
+      locked: false,
+      align: 'right',
+      minWidth: 115,
+      render: ({ m, it }) => _pcFmtNum(_pcPick(m, 'unit_weight_g', 'unitWeightG') ?? _pcPick(it, 'unit_weight_g', 'unitWeightG'), 'g', 1)
+    },
+    {
+      key: 'unit_volume_ml',
+      label: 'Stückvolumen',
+      group: 'Einheiten & Lager',
+      defaultVisible: false,
+      locked: false,
+      align: 'right',
+      minWidth: 115,
+      render: ({ m, it }) => _pcFmtNum(_pcPick(m, 'unit_volume_ml', 'unitVolumeMl') ?? _pcPick(it, 'unit_volume_ml', 'unitVolumeMl'), 'ml', 1)
+    },
+    {
+      key: 'pack_size',
+      label: 'Packungsgröße',
+      group: 'Einheiten & Lager',
+      defaultVisible: false,
+      locked: false,
+      align: 'right',
+      minWidth: 120,
+      render: ({ m, it }) => _pcFmtNum(_pcPick(m, 'packSize', 'pack_size') ?? _pcPick(it, 'packSize', 'pack_size'), '', 2)
+    },
+    {
+      key: 'min_stock',
+      label: 'Mindestbestand',
+      group: 'Einheiten & Lager',
+      defaultVisible: false,
+      locked: false,
+      align: 'right',
+      minWidth: 125,
+      render: ({ m, it, unit }) => {
+        const v = _pcPick(m, 'minStock', 'min_stock') ?? _pcPick(it, 'minThresholdGrams', 'minStock', 'min_stock');
+        if (v === undefined || v === null || !(Number(v) > 0)) return _pcDash();
+        return _pcFmtNum(v, unit || '', 2);
+      }
+    },
+    {
+      key: 'storage_type',
+      label: 'Lagertyp',
+      group: 'Einheiten & Lager',
+      defaultVisible: false,
+      locked: false,
+      align: 'left',
+      minWidth: 120,
+      render: ({ m, it }) => _pcFmtText(_pcPick(m, 'storageType', 'storage_type') ?? _pcPick(it, 'storageType', 'storage_type'))
+    },
+    {
+      key: 'storage_location',
+      label: 'Lagerort',
+      group: 'Einheiten & Lager',
+      defaultVisible: false,
+      locked: false,
+      align: 'left',
+      minWidth: 130,
+      render: ({ m, it }) => _pcFmtText(_pcPick(m, 'storageLocation', 'storage_location') ?? _pcPick(it, 'storageLocation', 'storage_location'))
+    },
+
+    // --- Haltbarkeit & Pharma/Supplements ---
+    {
+      key: 'expiry_date',
+      label: 'MHD / Verfall',
+      group: 'Haltbarkeit & Pharma/Supplements',
+      defaultVisible: false,
+      locked: false,
+      align: 'left',
+      minWidth: 115,
+      render: ({ m, it }) => _pcFmtDate(_pcPick(m, 'expiryDate', 'expiry_date') ?? _pcPick(it, 'expiryDate', 'expiry_date'))
+    },
+    {
+      key: 'opened_at',
+      label: 'Angebrochen am',
+      group: 'Haltbarkeit & Pharma/Supplements',
+      defaultVisible: false,
+      locked: false,
+      align: 'left',
+      minWidth: 125,
+      render: ({ m, it }) => _pcFmtDate(_pcPick(m, 'openedAt', 'opened_at') ?? _pcPick(it, 'openedAt', 'opened_at'))
+    },
+    {
+      key: 'shelf_life_after_opening_days',
+      label: 'Haltbar n. Anbr.',
+      group: 'Haltbarkeit & Pharma/Supplements',
+      defaultVisible: false,
+      locked: false,
+      align: 'right',
+      minWidth: 130,
+      render: ({ m, it }) => _pcFmtNum(_pcPick(m, 'shelfLifeAfterOpeningDays', 'shelf_life_after_opening_days') ?? _pcPick(it, 'shelfLifeAfterOpeningDays', 'shelf_life_after_opening_days'), 'T.', 0)
+    },
+    {
+      key: 'active_ingredient',
+      label: 'Wirkstoff',
+      group: 'Haltbarkeit & Pharma/Supplements',
+      defaultVisible: false,
+      locked: false,
+      align: 'left',
+      minWidth: 150,
+      render: ({ m, it }) => _pcFmtText(_pcPick(m, 'activeIngredient', 'active_ingredient') ?? _pcPick(it, 'activeIngredient', 'active_ingredient'))
+    },
+    {
+      key: 'dosage_form',
+      label: 'Darreichungsform',
+      group: 'Haltbarkeit & Pharma/Supplements',
+      defaultVisible: false,
+      locked: false,
+      align: 'left',
+      minWidth: 135,
+      render: ({ m, it }) => _pcFmtText(_pcPick(m, 'dosageForm', 'dosage_form') ?? _pcPick(it, 'dosageForm', 'dosage_form'))
+    },
+    {
+      key: 'strength',
+      label: 'Stärke',
+      group: 'Haltbarkeit & Pharma/Supplements',
+      defaultVisible: false,
+      locked: false,
+      align: 'left',
+      minWidth: 105,
+      render: ({ m, it }) => _pcFmtText(_pcPick(m, 'strength') ?? _pcPick(it, 'strength'))
+    },
+    {
+      key: 'default_dose',
+      label: 'Standarddosis',
+      group: 'Haltbarkeit & Pharma/Supplements',
+      defaultVisible: false,
+      locked: false,
+      align: 'right',
+      minWidth: 115,
+      render: ({ m, it }) => _pcFmtNum(_pcPick(m, 'defaultDose', 'default_dose') ?? _pcPick(it, 'defaultDose', 'default_dose'), '', 2)
+    },
+    {
+      key: 'prescription_required',
+      label: 'Rezeptpflichtig',
+      group: 'Haltbarkeit & Pharma/Supplements',
+      defaultVisible: false,
+      locked: false,
+      align: 'left',
+      minWidth: 120,
+      render: ({ m, it }) => {
+        const v = _pcPick(m, 'prescriptionRequired', 'prescription_required') ?? _pcPick(it, 'prescriptionRequired', 'prescription_required');
+        return v === undefined ? _pcDash() : _pcFmtBool(!!v);
+      }
+    },
+
+    // --- Nährwerte ---
+    {
+      key: 'yield_quantity',
+      label: 'Bezugsmenge',
+      group: 'Nährwerte',
+      defaultVisible: false,
+      locked: false,
+      align: 'right',
+      minWidth: 115,
+      render: ({ m, unit }) => _pcFmtNum(_pcPick(m, 'yieldQuantity', 'yield_quantity'), unit || '', 1)
+    },
+    {
+      key: 'kcal_per_yield',
+      label: 'kcal',
+      group: 'Nährwerte',
+      defaultVisible: false,
+      locked: false,
+      align: 'right',
+      minWidth: 95,
+      render: ({ m, x }) => _pcFmtNum(_pcPick(m, 'kcal_per_yield') ?? (x ? x.kcal : undefined), 'kcal', 0)
+    },
+    {
+      key: 'protein_per_yield',
+      label: 'Protein',
+      group: 'Nährwerte',
+      defaultVisible: false,
+      locked: false,
+      align: 'right',
+      minWidth: 95,
+      render: ({ m, x }) => _pcFmtNum(_pcPick(m, 'protein_per_yield') ?? (x ? x.protein : undefined), 'g', 1)
+    },
+    {
+      key: 'carbs_per_yield',
+      label: 'Kohlenhydrate',
+      group: 'Nährwerte',
+      defaultVisible: false,
+      locked: false,
+      align: 'right',
+      minWidth: 115,
+      render: ({ m, x }) => _pcFmtNum(_pcPick(m, 'carbs_per_yield') ?? (x ? x.carbs : undefined), 'g', 1)
+    },
+    {
+      key: 'fat_per_yield',
+      label: 'Fett',
+      group: 'Nährwerte',
+      defaultVisible: false,
+      locked: false,
+      align: 'right',
+      minWidth: 95,
+      render: ({ m, x }) => _pcFmtNum(_pcPick(m, 'fat_per_yield') ?? (x ? x.fat : undefined), 'g', 1)
+    },
+
+    // --- CO₂e & Nachhaltigkeit ---
+    {
+      key: 'co2_kg_per_unit',
+      label: 'CO₂e (kg/E)',
+      group: 'CO₂e & Nachhaltigkeit',
+      defaultVisible: false,
+      locked: false,
+      align: 'right',
+      minWidth: 110,
+      render: ({ m }) => _pcFmtNum(_pcPick(m, 'co2KgPerUnit', 'co2_kg_per_unit'), 'kg', 3)
+    },
+    {
+      key: 'co2_unit',
+      label: 'CO₂e-Einheit',
+      group: 'CO₂e & Nachhaltigkeit',
+      defaultVisible: false,
+      locked: false,
+      align: 'left',
+      minWidth: 105,
+      render: ({ m }) => _pcFmtText(_pcPick(m, 'co2Unit', 'co2_unit'))
+    },
+    {
+      key: 'co2_source',
+      label: 'CO₂e-Quelle',
+      group: 'CO₂e & Nachhaltigkeit',
+      defaultVisible: false,
+      locked: false,
+      align: 'left',
+      minWidth: 145,
+      render: ({ m }) => _pcFmtText(_pcPick(m, 'co2Source', 'co2_source'))
+    },
+    {
+      key: 'co2_year',
+      label: 'CO₂e-Jahr',
+      group: 'CO₂e & Nachhaltigkeit',
+      defaultVisible: false,
+      locked: false,
+      align: 'right',
+      minWidth: 95,
+      render: ({ m }) => _pcFmtNum(_pcPick(m, 'co2Year', 'co2_year'), '', 0)
+    },
+    {
+      key: 'co2_override',
+      label: 'CO₂e manuell',
+      group: 'CO₂e & Nachhaltigkeit',
+      defaultVisible: false,
+      locked: false,
+      align: 'left',
+      minWidth: 110,
+      render: ({ m }) => {
+        const v = _pcPick(m, 'co2Override', 'co2_override');
+        return v === undefined ? _pcDash() : _pcFmtBool(!!v);
+      }
+    },
+
+    // --- Status & Metadaten ---
+    {
+      key: 'verification_status',
+      label: 'Prüfstatus',
+      group: 'Status & Metadaten',
+      defaultVisible: false,
+      locked: false,
+      align: 'left',
+      minWidth: 120,
+      render: ({ m }) => _pcFmtText(_pcPick(m, 'verificationStatus', 'verification_status'))
+    },
+    {
+      key: 'is_global',
+      label: 'Global',
+      group: 'Status & Metadaten',
+      defaultVisible: false,
+      locked: false,
+      align: 'left',
+      minWidth: 85,
+      render: ({ m }) => {
+        const v = _pcPick(m, 'isGlobal', 'is_global');
+        return v === undefined ? _pcDash() : _pcFmtBool(!!v);
+      }
+    },
+    {
+      key: 'is_public',
+      label: 'Öffentlich',
+      group: 'Status & Metadaten',
+      defaultVisible: false,
+      locked: false,
+      align: 'left',
+      minWidth: 95,
+      render: ({ m }) => {
+        const v = _pcPick(m, 'isPublic', 'is_public');
+        return v === undefined ? _pcDash() : _pcFmtBool(!!v);
+      }
+    },
+    {
+      key: 'created_at',
+      label: 'Erstellt am',
+      group: 'Status & Metadaten',
+      defaultVisible: false,
+      locked: false,
+      align: 'left',
+      minWidth: 135,
+      render: ({ m }) => _pcFmtDateTime(_pcPick(m, 'createdAt', 'created_at'))
+    },
+    {
+      key: 'updated_at',
+      label: 'Geändert am',
+      group: 'Status & Metadaten',
+      defaultVisible: false,
+      locked: false,
+      align: 'left',
+      minWidth: 135,
+      render: ({ m }) => _pcFmtDateTime(_pcPick(m, 'updatedAt', 'updated_at'))
+    },
+    {
+      key: 'deleted_at',
+      label: 'Gelöscht am',
+      group: 'Status & Metadaten',
+      defaultVisible: false,
+      locked: false,
+      align: 'left',
+      minWidth: 135,
+      render: ({ m }) => _pcFmtDateTime(_pcPick(m, 'deletedAt', 'deleted_at'))
+    }
+  ],
+
+  docs: [
+    // --- Standard (defaultVisible: true) ---
+    {
+      key: 'posting_date',
+      label: 'Datum',
+      group: 'Standard',
+      defaultVisible: true,
+      locked: true,
+      align: 'left',
+      minWidth: 110,
+      gridTrack: '110px',
+      render: ({ d }) => {
+        const val = _pcPick(d, 'postingDate', 'posting_date');
+        return val ? `<span class="text-sm tabular-nums text-slate-400 whitespace-nowrap">${typeof invDocFmtDate === 'function' ? invDocFmtDate(val) : _pcFmtDate(val)}</span>` : _pcDash();
+      }
+    },
+    {
+      key: 'movement_type',
+      label: 'Belegart',
+      group: 'Standard',
+      defaultVisible: true,
+      locked: false,
+      align: 'left',
+      minWidth: 135,
+      gridTrack: '135px',
+      render: ({ d }) => {
+        const mt = _pcPick(d, 'movementType', 'movement_type');
+        return mt && typeof invDocBadge === 'function' ? `<span class="inline-flex items-center whitespace-nowrap">${invDocBadge(mt)}</span>` : _pcFmtText(mt);
+      }
+    },
+    {
+      key: 'reference_label',
+      label: 'Belegtext / Material',
+      group: 'Standard',
+      defaultVisible: true,
+      locked: true,
+      align: 'left',
+      minWidth: 220,
+      gridTrack: 'minmax(220px,1fr)',
+      render: ({ d }) => {
+        const lbl = _pcPick(d, 'referenceLabel', 'reference_label');
+        const isRev = !!_pcPick(d, 'isReversed', 'is_reversed');
+        return lbl
+          ? `<span class="text-sm font-medium truncate ${isRev ? 'line-through text-zinc-400' : 'text-white'}" title="${_pcEsc(lbl)}">${_pcEsc(lbl)}</span>`
+          : _pcDash();
+      }
+    },
+    {
+      key: '_pos_count',
+      label: 'Pos.',
+      group: 'Standard',
+      defaultVisible: true,
+      locked: false,
+      align: 'right',
+      minWidth: 72,
+      gridTrack: '72px',
+      render: ({ itemCount }) => `<span class="text-sm tabular-nums text-slate-400">${itemCount}</span>`
+    },
+    {
+      key: 'snapshot_cost',
+      label: 'Betrag',
+      group: 'Standard',
+      defaultVisible: true,
+      locked: false,
+      align: 'right',
+      minWidth: 120,
+      gridTrack: '120px',
+      render: ({ d, sum }) => {
+        const sc = _pcPick(d, 'snapshotCost', 'snapshot_cost');
+        const val = sc !== undefined ? Number(sc) : Number(sum);
+        if (!Number.isFinite(val)) return _pcDash();
+        return `<span class="text-sm font-semibold tabular-nums text-cyan-300 whitespace-nowrap">${typeof invSignedEur === 'function' ? invSignedEur(sum !== undefined ? sum : val) : invEur(val)}</span>`;
+      }
+    },
+
+    // --- Belegkopf & Referenz ---
+    {
+      key: 'doc_number',
+      label: 'Belegnummer',
+      group: 'Belegkopf & Referenz',
+      defaultVisible: false,
+      locked: false,
+      align: 'left',
+      minWidth: 145,
+      render: ({ d }) => _pcFmtText(_pcPick(d, 'docId', 'doc_number'), { mono: true })
+    },
+    {
+      key: 'posted_at',
+      label: 'Gebucht am',
+      group: 'Belegkopf & Referenz',
+      defaultVisible: false,
+      locked: false,
+      align: 'left',
+      minWidth: 135,
+      render: ({ d }) => _pcFmtDateTime(_pcPick(d, 'timestamp', 'posted_at'))
+    },
+    {
+      key: 'reference_id',
+      label: 'Referenz-ID',
+      group: 'Belegkopf & Referenz',
+      defaultVisible: false,
+      locked: false,
+      align: 'left',
+      minWidth: 150,
+      render: ({ d }) => _pcFmtText(_pcPick(d, 'referenceId', 'reference_id'), { mono: true })
+    },
+    {
+      key: 'usage',
+      label: 'Verwendung',
+      group: 'Belegkopf & Referenz',
+      defaultVisible: false,
+      locked: false,
+      align: 'left',
+      minWidth: 135,
+      render: ({ d }) => _pcFmtText(_pcPick(d, 'usage'))
+    },
+    {
+      key: 'valuation',
+      label: 'Bewertung',
+      group: 'Belegkopf & Referenz',
+      defaultVisible: false,
+      locked: false,
+      align: 'left',
+      minWidth: 120,
+      render: ({ d }) => _pcFmtText(_pcPick(d, 'valuation'))
+    },
+
+    // --- Status & Storno ---
+    {
+      key: 'is_reversed',
+      label: 'Storniert',
+      group: 'Status & Storno',
+      defaultVisible: false,
+      locked: false,
+      align: 'left',
+      minWidth: 95,
+      render: ({ d }) => {
+        const isRev = !!_pcPick(d, 'isReversed', 'is_reversed');
+        return isRev
+          ? '<span class="px-1.5 py-0.5 rounded bg-rose-500/15 border border-rose-500/35 text-[10px] font-semibold text-rose-300">Ja</span>'
+          : '<span class="text-xs text-slate-500">Nein</span>';
+      }
+    },
+    {
+      key: 'reversed_doc_number',
+      label: 'Storno-Beleg',
+      group: 'Status & Storno',
+      defaultVisible: false,
+      locked: false,
+      align: 'left',
+      minWidth: 145,
+      render: ({ d }) => _pcFmtText(_pcPick(d, 'reversedDocId', 'reversed_doc_number'), { mono: true })
+    },
+    {
+      key: 'is_opening',
+      label: 'Anfangsbestand',
+      group: 'Status & Storno',
+      defaultVisible: false,
+      locked: false,
+      align: 'left',
+      minWidth: 125,
+      render: ({ d }) => _pcFmtBool(!!_pcPick(d, 'opening', 'is_opening'))
+    },
+
+    // --- Nährwert-Snapshots ---
+    {
+      key: 'snapshot_kcal',
+      label: 'kcal',
+      group: 'Nährwert-Snapshots',
+      defaultVisible: false,
+      locked: false,
+      align: 'right',
+      minWidth: 95,
+      render: ({ d }) => {
+        const sm = d && d.snapshotMacros;
+        return _pcFmtNum(_pcPick(d, 'snapshot_kcal') ?? (sm ? sm.kcal : undefined), 'kcal', 0);
+      }
+    },
+    {
+      key: 'snapshot_protein',
+      label: 'Protein',
+      group: 'Nährwert-Snapshots',
+      defaultVisible: false,
+      locked: false,
+      align: 'right',
+      minWidth: 95,
+      render: ({ d }) => {
+        const sm = d && d.snapshotMacros;
+        return _pcFmtNum(_pcPick(d, 'snapshot_protein') ?? (sm ? sm.protein : undefined), 'g', 1);
+      }
+    },
+    {
+      key: 'snapshot_carbs',
+      label: 'Kohlenhydrate',
+      group: 'Nährwert-Snapshots',
+      defaultVisible: false,
+      locked: false,
+      align: 'right',
+      minWidth: 115,
+      render: ({ d }) => {
+        const sm = d && d.snapshotMacros;
+        return _pcFmtNum(_pcPick(d, 'snapshot_carbs') ?? (sm ? sm.carbs : undefined), 'g', 1);
+      }
+    },
+    {
+      key: 'snapshot_fat',
+      label: 'Fett',
+      group: 'Nährwert-Snapshots',
+      defaultVisible: false,
+      locked: false,
+      align: 'right',
+      minWidth: 95,
+      render: ({ d }) => {
+        const sm = d && d.snapshotMacros;
+        return _pcFmtNum(_pcPick(d, 'snapshot_fat') ?? (sm ? sm.fat : undefined), 'g', 1);
+      }
+    }
+  ]
+};
+
+let _pantryColOpenView = null;
+let _pantryColListenersBound = false;
+
+function pantryColDefaults(view) {
+  const defs = PANTRY_COLUMN_DEFS[view] || [];
+  const map = {};
+  defs.forEach(c => { map[c.key] = !!(c.locked || c.defaultVisible); });
+  return map;
+}
+
+function pantryColLoad(view) {
+  const defs = PANTRY_COLUMN_DEFS[view] || [];
+  const validKeys = new Set(defs.map(c => c.key));
+  const out = pantryColDefaults(view);
+  const storageKey = PANTRY_COL_STORAGE_KEYS[view];
+  if (!storageKey || typeof localStorage === 'undefined') return out;
+  try {
+    const raw = localStorage.getItem(storageKey);
+    if (!raw) return out;
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed)) {
+      const chosen = new Set(parsed.filter(k => validKeys.has(k)));
+      defs.forEach(c => { out[c.key] = !!(c.locked || chosen.has(c.key)); });
+      return out;
+    }
+    if (parsed && typeof parsed === 'object') {
+      defs.forEach(c => {
+        if (c.locked) { out[c.key] = true; return; }
+        if (Object.prototype.hasOwnProperty.call(parsed, c.key) && typeof parsed[c.key] === 'boolean') {
+          out[c.key] = parsed[c.key];
+        }
+      });
+    }
+  } catch (e) {}
+  return out;
+}
+
+function pantryColSave(view, map) {
+  const storageKey = PANTRY_COL_STORAGE_KEYS[view];
+  if (!storageKey || typeof localStorage === 'undefined') return;
+  const defs = PANTRY_COLUMN_DEFS[view] || [];
+  const clean = {};
+  defs.forEach(c => { clean[c.key] = !!(c.locked || (map && map[c.key])); });
+  try { localStorage.setItem(storageKey, JSON.stringify(clean)); } catch (e) {}
+}
+
+function pantryColVisible(view) {
+  const defs = PANTRY_COLUMN_DEFS[view] || [];
+  const map = pantryColLoad(view);
+  return defs.filter(c => c.locked || map[c.key]);
+}
+
+function pantryColIsCustomized(view) {
+  const defs = PANTRY_COLUMN_DEFS[view] || [];
+  const map = pantryColLoad(view);
+  return defs.some(c => !c.locked && Boolean(map[c.key]) !== Boolean(c.defaultVisible));
+}
+
+function pantryColGridTemplate(view) {
+  const cols = pantryColVisible(view);
+  const tracks = cols.map(c => c.gridTrack || `${c.minWidth || 120}px`);
+  tracks.push('28px'); // Chevron-Spalte rechts
+  return tracks.join(' ');
+}
+
+function pantryColGridMinWidth(view) {
+  const cols = pantryColVisible(view);
+  const gapPx = 16; // gap-4
+  const padPx = 32; // px-4
+  const sum = cols.reduce((acc, c) => acc + (c.minWidth || 120), 0) + 28;
+  return sum + (cols.length * gapPx) + padPx;
+}
+
+function pantryColExtraMobileHtml(view, row) {
+  const extraCols = pantryColVisible(view).filter(c => !c.defaultVisible);
+  if (!extraCols.length) return '';
+  const items = extraCols.map(c => {
+    const val = c.render(row);
+    return `<div class="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg bg-zinc-800/70 border border-white/[0.06] whitespace-nowrap"><span class="text-[10px] uppercase tracking-wide text-slate-500">${_pcEsc(c.label)}:</span>${val}</div>`;
+  }).join('');
+  return `<div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pt-1">${items}</div>`;
+}
+
+function pantryColHeaderHtml(view) {
+  const cols = pantryColVisible(view);
+  const template = pantryColGridTemplate(view);
+  const minW = pantryColGridMinWidth(view);
+  return `
+    <div class="hidden lg:grid gap-4 items-center text-xs uppercase tracking-wider text-slate-400 border-b border-white/10 py-2.5 px-4 bg-white/[0.02]" style="grid-template-columns:${template};min-width:${minW}px;">
+      ${cols.map(c => `<div class="whitespace-nowrap ${c.align === 'right' ? 'text-right' : 'text-left'}">${_pcEsc(c.label)}</div>`).join('')}
+      <div></div>
+    </div>`;
+}
+
+function pantryColDesktopRowHtml(view, row) {
+  const cols = pantryColVisible(view);
+  const template = pantryColGridTemplate(view);
+  const minW = pantryColGridMinWidth(view);
+  return `
+    <div class="hidden lg:grid gap-4 items-center px-4 py-3 hover:bg-white/[0.04] transition-colors" style="grid-template-columns:${template};min-width:${minW}px;">
+      ${cols.map(c => `<div class="min-w-0 whitespace-nowrap overflow-hidden ${c.align === 'right' ? 'text-right flex justify-end items-center' : 'text-left flex items-center'}">${c.render(row)}</div>`).join('')}
+      <div class="flex justify-end text-slate-500 transition-transform duration-150 group-open:rotate-90">${typeof uiIcon === 'function' ? uiIcon('chevron', 'w-4 h-4') : '›'}</div>
+    </div>`;
+}
+
+function pantryColSyncBtn(view) {
+  if (typeof document === 'undefined') return;
+  const btn = document.getElementById(`pantryColBtn_${view}`);
+  if (!btn) return;
+  const custom = pantryColIsCustomized(view);
+  btn.className = `shrink-0 min-h-[42px] min-w-[42px] px-3 py-2 rounded-xl border text-xs font-semibold flex items-center justify-center relative transition ${custom ? 'bg-cyan-500/15 border-cyan-500/40 text-cyan-300 hover:bg-cyan-500/25' : 'bg-card border-border text-zinc-300 hover:text-white hover:bg-cardHover'}`;
+  const dot = btn.querySelector('.pantry-col-dot');
+  if (dot) dot.classList.toggle('hidden', !custom);
+}
+
+function pantryColRefreshView(view) {
+  pantryColSyncBtn(view);
+  if (view === 'items' && typeof matDirRefresh === 'function') matDirRefresh();
+  if (view === 'docs' && typeof invDocRefresh === 'function') invDocRefresh();
+}
+
+function pantryColToggle(view, key, checked) {
+  const defs = PANTRY_COLUMN_DEFS[view] || [];
+  const def = defs.find(c => c.key === key);
+  if (!def || def.locked) return;
+  const map = pantryColLoad(view);
+  map[key] = !!checked;
+  pantryColSave(view, map);
+  pantryColRefreshView(view);
+}
+
+function pantryColReset(view) {
+  const defaults = pantryColDefaults(view);
+  pantryColSave(view, defaults);
+  const pop = typeof document !== 'undefined' ? document.getElementById(`pantryColMenu_${view}`) : null;
+  if (pop) {
+    pop.querySelectorAll('input[type="checkbox"][data-col-key]').forEach(cb => {
+      const k = cb.getAttribute('data-col-key');
+      cb.checked = !!defaults[k];
+    });
+  }
+  pantryColRefreshView(view);
+}
+
+function pantryColCloseAllMenus() {
+  if (!_pantryColOpenView) return;
+  ['items', 'docs'].forEach(v => {
+    const menu = document.getElementById(`pantryColMenu_${v}`);
+    const btn = document.getElementById(`pantryColBtn_${v}`);
+    if (menu) menu.classList.add('hidden');
+    if (btn) btn.setAttribute('aria-expanded', 'false');
+  });
+  _pantryColOpenView = null;
+}
+
+function pantryColEnsureListeners() {
+  if (_pantryColListenersBound || typeof document === 'undefined') return;
+  _pantryColListenersBound = true;
+  document.addEventListener('click', ev => {
+    if (!_pantryColOpenView) return;
+    const wrap = document.getElementById(`pantryColWrap_${_pantryColOpenView}`);
+    if (wrap && wrap.contains(ev.target)) return;
+    pantryColCloseAllMenus();
+  });
+  document.addEventListener('keydown', ev => {
+    if (ev.key === 'Escape' && _pantryColOpenView) pantryColCloseAllMenus();
+  });
+}
+
+function pantryColToggleMenu(view, ev) {
+  if (ev) { ev.preventDefault(); ev.stopPropagation(); }
+  pantryColEnsureListeners();
+  const menu = document.getElementById(`pantryColMenu_${view}`);
+  const btn = document.getElementById(`pantryColBtn_${view}`);
+  if (!menu) return;
+  const wasOpen = _pantryColOpenView === view && !menu.classList.contains('hidden');
+  pantryColCloseAllMenus();
+  if (wasOpen) return;
+  // Synchronisiere Checkboxen vor dem Öffnen mit aktuellem localStorage-Stand
+  const map = pantryColLoad(view);
+  menu.querySelectorAll('input[type="checkbox"][data-col-key]').forEach(cb => {
+    const k = cb.getAttribute('data-col-key');
+    cb.checked = !!map[k];
+  });
+  menu.classList.remove('hidden');
+  if (btn) btn.setAttribute('aria-expanded', 'true');
+  _pantryColOpenView = view;
+}
+
+function pantryColPickerHtml(view) {
+  const defs = PANTRY_COLUMN_DEFS[view] || [];
+  const map = pantryColLoad(view);
+  const custom = pantryColIsCustomized(view);
+  const isOpen = _pantryColOpenView === view;
+  const groups = [];
+  const byGroup = new Map();
+  defs.forEach(c => {
+    const g = c.group || 'Weitere';
+    if (!byGroup.has(g)) { byGroup.set(g, []); groups.push(g); }
+    byGroup.get(g).push(c);
+  });
+  const body = groups.map(g => {
+    const items = byGroup.get(g).map(c => {
+      const checked = !!(c.locked || map[c.key]);
+      return `
+        <label class="flex items-center justify-between gap-2 px-2 py-1.5 rounded-lg text-xs transition ${c.locked ? 'opacity-70 cursor-not-allowed' : 'hover:bg-white/[0.06] cursor-pointer'}">
+          <span class="flex items-center gap-2 min-w-0">
+            <input type="checkbox" data-col-key="${_pcEsc(c.key)}" ${checked ? 'checked' : ''} ${c.locked ? 'disabled' : ''}
+              onchange="pantryColToggle('${view}','${_pcEsc(c.key)}', this.checked)"
+              class="w-3.5 h-3.5 rounded border-zinc-600 bg-zinc-900 accent-cyan-500 shrink-0" />
+            <span class="text-zinc-200 truncate">${_pcEsc(c.label)}</span>
+          </span>
+          ${c.locked ? '<span class="shrink-0 px-1.5 py-0.5 rounded bg-zinc-800 border border-zinc-700 text-[9px] uppercase tracking-wider text-zinc-400">Fix</span>' : ''}
+        </label>`;
+    }).join('');
+    return `
+      <div class="space-y-0.5">
+        <div class="px-2 pt-2 pb-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400">${_pcEsc(g)}</div>
+        ${items}
+      </div>`;
+  }).join('');
+  return `
+    <div id="pantryColWrap_${view}" class="relative shrink-0">
+      <button id="pantryColBtn_${view}" type="button" onclick="pantryColToggleMenu('${view}', event)"
+        title="Spalten anpassen (ALV-Layout)" aria-label="Spalten anpassen" aria-haspopup="dialog" aria-expanded="${isOpen ? 'true' : 'false'}"
+        class="shrink-0 min-h-[42px] min-w-[42px] px-3 py-2 rounded-xl border text-xs font-semibold flex items-center justify-center relative transition ${custom ? 'bg-cyan-500/15 border-cyan-500/40 text-cyan-300 hover:bg-cyan-500/25' : 'bg-card border-border text-zinc-300 hover:text-white hover:bg-cardHover'}">
+        ${typeof uiIcon === 'function' ? uiIcon('gear', 'w-4 h-4') : '⚙'}
+        <span class="pantry-col-dot ${custom ? '' : 'hidden '}absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-cyan-400"></span>
+      </button>
+      <div id="pantryColMenu_${view}" role="dialog" aria-label="Spaltenauswahl"
+        class="${isOpen ? '' : 'hidden '}absolute right-0 top-full mt-1.5 z-50 w-72 sm:w-80 max-w-[calc(100vw-2rem)] rounded-2xl bg-zinc-900 border border-border shadow-2xl overflow-hidden">
+        <div class="flex items-center justify-between gap-2 px-3.5 py-2.5 border-b border-white/10 bg-white/[0.02]">
+          <div class="text-xs font-semibold text-white">Spalten anpassen</div>
+          <button type="button" onclick="pantryColCloseAllMenus()" aria-label="Schließen" class="w-6 h-6 rounded-lg hover:bg-zinc-800 text-zinc-400 hover:text-white text-xs flex items-center justify-center transition">✕</button>
+        </div>
+        <div class="max-h-[60vh] overflow-y-auto px-2 pb-2 space-y-1">${body}</div>
+        <div class="px-3 py-2.5 border-t border-white/10 bg-white/[0.02] flex items-center justify-between gap-2">
+          <button type="button" onclick="pantryColReset('${view}')" class="px-3 py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-xs font-semibold text-zinc-200 hover:text-white transition">Standard zurücksetzen</button>
+          <button type="button" onclick="pantryColCloseAllMenus()" class="px-3 py-1.5 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/35 text-xs font-semibold text-cyan-300 transition">Fertig</button>
+        </div>
+      </div>
+    </div>`;
+}
+
 // Wiederherstellung nach Reload: Lager-Reiter und Artikelseite (Route wurde in app.js gelesen)
 if (typeof window !== 'undefined') {
   if (window.__pendingInvTab) { invTab = window.__pendingInvTab; delete window.__pendingInvTab; }
