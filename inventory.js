@@ -3224,11 +3224,13 @@ function invBindReviewSwipe(listEl) {
   listEl.addEventListener('touchstart', (e) => {
     if (!e.touches || e.touches.length !== 1) return;
     const target = e.target;
-    if (target.closest('input, select, textarea, button, summary, details[open]')) return;
+    // Buttons/Selects/Summary nicht als Swipe-Start abfangen, damit Klicks normal funktionieren
+    if (target.closest('select, button, summary, details[open]')) return;
     const card = target.closest('.inv-swipe-card');
     if (!card) return;
-    // Kein Swipe, wenn in dieser Zeile gerade ein Input fokussiert ist
-    if (document.activeElement && card.contains(document.activeElement) && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)) return;
+    // Inputs nur blockieren, wenn dieses Input-Feld *bereits* fokussiert ist
+    const inputHit = target.closest('input, textarea');
+    if (inputHit && document.activeElement === inputHit) return;
     const t = e.touches[0];
     stateSwipe = {
       card,
@@ -3247,10 +3249,11 @@ function invBindReviewSwipe(listEl) {
     const dx = t.clientX - stateSwipe.startX;
     const dy = t.clientY - stateSwipe.startY;
     if (!stateSwipe.locked) {
-      if (Math.abs(dx) < 10 && Math.abs(dy) < 10) return;
-      if (dx < 0 && Math.abs(dx) > Math.abs(dy) * 1.4) {
+      if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
+      if (dx < 0 && Math.abs(dx) > Math.abs(dy)) {
         stateSwipe.locked = 'x';
         stateSwipe.card.classList.add('is-swiping');
+        if (stateSwipe.wrap) stateSwipe.wrap.classList.add('is-swiping');
         invCloseSuggest();
       } else {
         stateSwipe.locked = 'y';
@@ -3261,6 +3264,7 @@ function invBindReviewSwipe(listEl) {
     e.preventDefault();
     const clamped = Math.min(0, dx);
     stateSwipe.dx = clamped;
+    if (stateSwipe.wrap) stateSwipe.wrap.classList.toggle('is-swiping', clamped < -2);
     stateSwipe.card.style.transform = `translateX(${clamped}px)`;
   }, { passive: false });
 
@@ -3269,7 +3273,10 @@ function invBindReviewSwipe(listEl) {
     const s = stateSwipe;
     stateSwipe = null;
     s.card.classList.remove('is-swiping');
-    if (s.locked !== 'x') return;
+    if (s.locked !== 'x') {
+      if (s.wrap) s.wrap.classList.remove('is-swiping');
+      return;
+    }
     const width = s.card.offsetWidth || 320;
     if (-s.dx >= width * 0.35 && Number.isFinite(s.idx)) {
       s.card.style.transform = `translateX(${-width}px)`;
@@ -3280,6 +3287,11 @@ function invBindReviewSwipe(listEl) {
       setTimeout(() => invDraftDeleteItem(s.idx), 200);
     } else {
       s.card.style.transform = '';
+      if (s.wrap) {
+        setTimeout(() => {
+          if (!s.card.style.transform) s.wrap.classList.remove('is-swiping');
+        }, 210);
+      }
     }
   };
 
@@ -3318,15 +3330,15 @@ function invRenderReview() {
     const hasCo2 = typeof CO2_ACTIVITIES !== 'undefined' && (it.activityType || type !== 'NON_FOOD' || it.accountTag === 'FUEL' || it.unit === 'l');
     const unitLabel = it.unit === 'l' ? 'l' : (it.unit || 'g');
     const borderCls = type === 'STOCK'
-      ? 'bg-zinc-900/95 border-border'
-      : (type === 'DIRECT_FOOD' ? 'bg-zinc-900/95 border-sky-500/35' : 'bg-zinc-950/75 border-zinc-800/90 opacity-85');
+      ? 'border-border'
+      : (type === 'DIRECT_FOOD' ? 'border-sky-500/35' : 'is-nonfood border-zinc-800');
     return `
       <div class="inv-swipe-wrap">
         <div class="inv-swipe-bg" aria-hidden="true">
-          ${uiIcon('trash', 'w-4 h-4')}<span>Löschen</span>
+          ${uiIcon('trash', 'w-3.5 h-3.5')}<span>Löschen</span>
         </div>
-        <div class="inv-swipe-card rounded-2xl border ${borderCls} px-2.5 py-2 space-y-1.5" data-idx="${i}">
-          <div class="flex items-center gap-1.5">
+        <div class="inv-swipe-card rounded-xl border ${borderCls} px-2 py-1.5 space-y-1" data-idx="${i}">
+          <div class="flex items-center gap-1">
             <div class="inv-inline-name-wrap">
               <input id="invNameInput${i}" type="text" autocomplete="off" enterkeyhint="next"
                 value="${invEsc(it.name)}"
@@ -3335,57 +3347,59 @@ function invRenderReview() {
                 onchange="invDraftSet(${i}, 'name', this.value)"
                 onblur="invScheduleCloseSuggest()"
                 placeholder="Artikelbezeichnung…"
-                class="inv-inline-input w-full pr-6 text-[13px] font-medium text-white placeholder:text-zinc-600" />
+                class="inv-inline-input w-full pr-6 text-[12.5px] font-medium leading-tight text-white placeholder:text-zinc-600" />
               <button id="invNameClear${i}" type="button" tabindex="-1" aria-label="Text leeren"
                 onpointerdown="event.preventDefault(); invClearNameInput(${i})"
                 class="inv-inline-clear ${it.name ? 'has-val' : ''}">×</button>
             </div>
-            <div class="flex shrink-0 rounded-lg overflow-hidden border border-zinc-800" role="group" aria-label="Buchungsart" title="Lager = in den Bestand · Direkt = sofort verzehrt · Sonst. = kein Lebensmittel">${seg}</div>
+            <div class="flex shrink-0 rounded-md overflow-hidden border border-zinc-800" role="group" aria-label="Buchungsart" title="Lager = in den Bestand · Direkt = sofort verzehrt · Sonst. = kein Lebensmittel">${seg}</div>
             <button type="button" onclick="invDraftDeleteItem(${i})" aria-label="Position entfernen" title="Position entfernen"
-              class="shrink-0 w-8 h-8 -mr-1 rounded-lg flex items-center justify-center text-zinc-500 hover:text-rose-400 hover:bg-rose-500/15 active:bg-rose-500/25 transition">
+              class="shrink-0 w-7 h-7 -mr-0.5 rounded-md flex items-center justify-center text-zinc-500 hover:text-rose-400 hover:bg-rose-500/15 active:bg-rose-500/25 transition">
               ${uiIcon('trash', 'w-3.5 h-3.5')}
             </button>
           </div>
-          <div class="grid grid-cols-[4.25rem_1fr_5.25rem] gap-1.5 items-center">
-            <label class="flex items-center gap-1 min-w-0 text-[10px] text-zinc-500">
+          <div class="grid grid-cols-[3.75rem_1fr_4.75rem] gap-1 items-center">
+            <label class="flex items-center gap-0.5 min-w-0 text-[10px] text-zinc-500">
               <span class="shrink-0">×</span>
               <input type="text" inputmode="decimal" enterkeyhint="next" value="${it.quantity}"
                 aria-label="Menge"
                 onfocus="invDraftFieldFocus(this, ${i}, 'quantity')"
                 oninput="invDraftSetLive(${i}, 'quantity', this.value, this)"
                 onchange="invDraftSet(${i}, 'quantity', this.value)"
-                class="inv-inline-input w-full text-xs text-zinc-100 tabular-nums" />
+                class="inv-inline-input w-full text-[11px] leading-tight text-zinc-100 tabular-nums" />
             </label>
-            <label class="flex items-center gap-1 min-w-0 text-[10px] text-zinc-500">
+            <label class="flex items-center gap-0.5 min-w-0 text-[10px] text-zinc-500">
               <input type="text" inputmode="decimal" enterkeyhint="next" value="${it.packSizeGrams}"
                 aria-label="Inhalt je ${unitLabel}"
                 onfocus="invDraftFieldFocus(this, ${i}, 'packSizeGrams')"
                 oninput="invDraftSetLive(${i}, 'packSizeGrams', this.value, this)"
                 onchange="invDraftSet(${i}, 'packSizeGrams', this.value)"
-                class="inv-inline-input w-full text-xs tabular-nums ${warn ? 'text-cyan-300 border-cyan-500/50' : 'text-zinc-200'}" />
-              <span class="shrink-0 text-[10px] text-zinc-500">${invEsc(unitLabel)}</span>
+                class="inv-inline-input w-full text-[11px] leading-tight tabular-nums ${warn ? 'text-cyan-300 border-cyan-500/50' : 'text-zinc-200'}" />
+              <span class="shrink-0 text-[9.5px] text-zinc-500">${invEsc(unitLabel)}</span>
             </label>
             <label class="flex items-center justify-end gap-0.5 min-w-0 text-[10px] text-zinc-500">
               <input type="text" inputmode="decimal" enterkeyhint="done"
                 aria-label="Preis in Euro"
                 value="${it.depositSuppressed ? '0,00' : it.totalPrice}"
                 ${it.depositSuppressed ? 'disabled' : `onfocus="invDraftFieldFocus(this, ${i}, 'totalPrice')" oninput="invDraftSetLive(${i}, 'totalPrice', this.value, this)" onchange="invDraftSet(${i}, 'totalPrice', this.value)"`}
-                class="inv-inline-input w-full text-right text-xs font-semibold tabular-nums ${it.depositSuppressed ? 'text-zinc-500 cursor-not-allowed opacity-70' : 'text-white'}" />
+                class="inv-inline-input w-full text-right text-[11.5px] leading-tight font-semibold tabular-nums ${it.depositSuppressed ? 'text-zinc-500 cursor-not-allowed opacity-70' : 'text-white'}" />
               <span class="shrink-0 text-[10px] text-zinc-400">€</span>
             </label>
           </div>
-          <div class="flex items-center justify-between gap-2 text-[10px] text-zinc-500 leading-tight">
+          <div class="flex items-center justify-between gap-2 text-[9.5px] text-zinc-500 leading-none">
             <div class="min-w-0 truncate">${invEsc(it.rawName)}${it.category ? ` · ${invEsc(it.category)}` : ''}${it.known ? ` · <span class="text-cyan-400">${it.aliasKnown ? 'bekannt' : 'Stamm'}</span>` : ' · <span class="text-sky-400">neu</span>'}${uwConv ? ` · <span class="text-emerald-400">${uwConv.approx ? '~' : ''}${uwFmtPieces(uwConv.pieces)} Stk</span>` : ''}</div>
-            <button type="button" onclick="invDisputeToggle(${i})" class="shrink-0 inline-flex items-center gap-0.5 ${it.disputeOpen ? 'text-cyan-300' : 'text-zinc-500 hover:text-cyan-300'}">${uiIcon('flag', 'w-2.5 h-2.5')}<span>Einspruch</span></button>
+            <div class="shrink-0 flex items-center gap-2">
+              <button type="button" onclick="invDisputeToggle(${i})" class="inline-flex items-center gap-0.5 ${it.disputeOpen ? 'text-cyan-300' : 'text-zinc-500 hover:text-cyan-300'}">${uiIcon('flag', 'w-2.5 h-2.5')}<span>Einspruch</span></button>
+            </div>
           </div>
-          ${it.depositSuppressed
-            ? `<div class="flex flex-wrap items-center gap-1.5">
-                <span class="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-zinc-900 text-zinc-500 border border-zinc-800 line-through">Pfand (1320)</span>
-                <span class="text-[10px] text-cyan-300">Kein Pfand (auswärts/Gastro)${Number(it.origDepositPrice) > 0 ? ` · urspr. ${invEur(it.origDepositPrice)}` : ''}</span>
-              </div>`
-            : (typeof saEnabled === 'function' && saEnabled() && typeof saRenderTagChips === 'function'
-              ? saRenderTagChips(i, it)
-              : `<div class="flex flex-wrap gap-1"><button type="button" onclick="invDraftToggleDeposit(${i})" aria-pressed="${it.accountTag === 'DEPOSIT'}" class="px-2 py-0.5 rounded-md text-[10px] font-semibold transition ${it.accountTag === 'DEPOSIT' ? 'bg-cyan-400 text-zinc-950' : 'bg-zinc-950 text-zinc-500 hover:text-white border border-zinc-800'}">Pfand (1320)</button></div>`)}
+          <div class="inv-tags-row">
+            ${it.depositSuppressed
+              ? `<span class="px-1.5 py-0.5 rounded text-[9.5px] font-semibold bg-zinc-900 text-zinc-500 border border-zinc-800 line-through">Pfand (1320)</span>
+                 <span class="text-[9.5px] text-cyan-300">Auswärts/Gastro${Number(it.origDepositPrice) > 0 ? ` · ${invEur(it.origDepositPrice)}` : ''}</span>`
+              : (typeof saEnabled === 'function' && saEnabled() && typeof saRenderTagChips === 'function'
+                ? saRenderTagChips(i, it)
+                : `<button type="button" onclick="invDraftToggleDeposit(${i})" aria-pressed="${it.accountTag === 'DEPOSIT'}" class="px-1.5 py-0.5 rounded text-[9.5px] font-semibold transition ${it.accountTag === 'DEPOSIT' ? 'bg-cyan-400 text-zinc-950' : 'bg-zinc-950 text-zinc-500 hover:text-white border border-zinc-800'}">Pfand (1320)</button>`)}
+          </div>
           <div id="invRowWarn${i}" class="text-[10px] text-cyan-400 ${warn ? '' : 'hidden'}">Menge unbekannt – wird archiviert, aber nicht in den Bestand gebucht.</div>
           ${type === 'DIRECT_FOOD' ? `
             ${invLinkSelectHtml(i, it)}
@@ -3412,8 +3426,8 @@ function invRenderReview() {
                   class="mt-0.5 w-full px-1.5 py-1 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-white focus:outline-none focus:border-sky-400" />
               </label>`).join('')}</div>` : ''}` : ''}
           ${(() => { const ex = type === 'STOCK' ? state.inventory[it.invKey] : null; return ex && ex.currentGrams > 0 && invIsEstimated(ex) ? '<div class="text-[10px] text-sky-300">Bestand war geschätzt – wird mit diesem Bon-Preis neu bewertet.</div>' : ''; })()}
-          <details ${showDetailsOpen ? 'open' : ''} class="pt-0.5">
-            <summary class="text-[10px] text-zinc-500 hover:text-zinc-300 cursor-pointer select-none inline-flex items-center gap-1">Optionen${it.trackDiscreteUnits ? ' · Stück' : ''}${curAct && typeof CO2_ACTIVITIES !== 'undefined' && CO2_ACTIVITIES[curAct] ? ` · ${invEsc(CO2_ACTIVITIES[curAct].label)}` : ''}</summary>
+          <details ${showDetailsOpen ? 'open' : ''} class="leading-none">
+            <summary class="text-[9.5px] text-zinc-500 hover:text-zinc-300 cursor-pointer select-none inline-flex items-center gap-1 py-0.5">Optionen${it.trackDiscreteUnits ? ' · Stück' : ''}${curAct && typeof CO2_ACTIVITIES !== 'undefined' && CO2_ACTIVITIES[curAct] ? ` · ${invEsc(CO2_ACTIVITIES[curAct].label)}` : ''}</summary>
             <div class="mt-1.5 space-y-1.5 pl-1 border-l border-zinc-800">
               <div class="flex items-center justify-between gap-2 flex-wrap">
                 <label class="flex items-center gap-1.5 text-[10px] text-zinc-400 cursor-pointer select-none">

@@ -1050,8 +1050,9 @@
     .inv-inline-input {
       background: transparent;
       border: 1px solid transparent;
-      border-radius: 0.5rem;
-      padding: 0.2rem 0.35rem;
+      border-radius: 0.375rem;
+      padding: 0.125rem 0.25rem;
+      touch-action: pan-y;
       transition: background-color 0.12s ease, border-color 0.12s ease;
     }
     .inv-inline-input:hover:not(:disabled) {
@@ -1059,7 +1060,7 @@
     }
     .inv-inline-input:focus:not(:disabled) {
       outline: none;
-      background-color: rgba(9, 9, 11, 0.9);
+      background-color: rgba(9, 9, 11, 0.95);
       border-color: rgba(34, 211, 238, 0.7);
     }
     .inv-inline-name-wrap {
@@ -1071,15 +1072,15 @@
     }
     .inv-inline-clear {
       position: absolute;
-      right: 0.15rem;
+      right: 0.1rem;
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      width: 1.5rem;
-      height: 1.5rem;
+      width: 1.375rem;
+      height: 1.375rem;
       border-radius: 9999px;
       color: #a1a1aa;
-      background: rgba(39, 39, 42, 0.9);
+      background: rgba(39, 39, 42, 0.95);
       font-size: 0.75rem;
       line-height: 1;
       opacity: 0;
@@ -1092,13 +1093,45 @@
     }
     .inv-inline-clear:hover {
       color: #fff;
-      background: rgba(63, 63, 70, 0.95);
+      background: rgba(63, 63, 70, 0.98);
     }
-    /* Swipe-to-Delete */
+    /* Einzeilige, kompakte Konto-Tags (scoped) */
+    .inv-review-modal .inv-tags-row {
+      display: flex;
+      flex-wrap: nowrap;
+      align-items: center;
+      overflow-x: auto;
+      overflow-y: hidden;
+      gap: 0.25rem;
+      scrollbar-width: none;
+      -ms-overflow-style: none;
+      -webkit-overflow-scrolling: touch;
+    }
+    .inv-review-modal .inv-tags-row::-webkit-scrollbar {
+      display: none;
+    }
+    .inv-review-modal .inv-tags-row > [role="group"] {
+      display: flex;
+      flex-wrap: nowrap !important;
+      gap: 0.25rem !important;
+      width: max-content;
+    }
+    .inv-review-modal .inv-tags-row button,
+    .inv-review-modal .inv-tags-row > span {
+      flex-shrink: 0;
+      white-space: nowrap;
+      font-size: 9.5px !important;
+      line-height: 1.25 !important;
+      padding: 0.125rem 0.375rem !important;
+      border-radius: 0.375rem !important;
+    }
+    /* Swipe-to-Delete (kein roter Rahmen im Ruhezustand!) */
     .inv-swipe-wrap {
       position: relative;
       overflow: hidden;
-      border-radius: 0.875rem;
+      border-radius: 0.75rem;
+      touch-action: pan-y;
+      background-color: transparent;
       transition: max-height 0.22s ease, opacity 0.2s ease, margin 0.2s ease;
     }
     .inv-swipe-wrap.is-removing {
@@ -1114,21 +1147,34 @@
       display: flex;
       align-items: center;
       justify-content: flex-end;
-      padding-right: 1rem;
+      padding-right: 0.875rem;
       gap: 0.375rem;
-      background: linear-gradient(90deg, rgba(159, 18, 57, 0.85), rgba(225, 29, 72, 0.95));
+      background: linear-gradient(90deg, rgba(159, 18, 57, 0.9), rgba(225, 29, 72, 0.98));
       color: #fff;
-      font-size: 0.75rem;
+      font-size: 0.7rem;
       font-weight: 600;
       pointer-events: none;
-      border-radius: 0.875rem;
+      border-radius: 0.75rem;
+      opacity: 0;
+      visibility: hidden;
+      transition: opacity 0.12s ease, visibility 0.12s ease;
+    }
+    .inv-swipe-wrap.is-swiping .inv-swipe-bg,
+    .inv-swipe-wrap.is-removing .inv-swipe-bg {
+      opacity: 1;
+      visibility: visible;
     }
     .inv-swipe-card {
       position: relative;
       z-index: 1;
+      border-radius: 0.75rem;
+      background-color: #18181b;
       touch-action: pan-y;
       will-change: transform;
       transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .inv-swipe-card.is-nonfood {
+      background-color: #111114;
     }
     .inv-swipe-card.is-swiping {
       transition: none;
@@ -1284,12 +1330,12 @@
   <script src="ui-select.js?v=20261228-621"></script>
   <script src="unit-weights.js?v=20261226-586"></script>
   <script src="i18n.js?v=20261229-642"></script>
-  <script src="app.js?v=20261230-646"></script>
+  <script src="app.js?v=20261230-647"></script>
   <script src="dashboard-charts.js?v=20261228-613"></script>
   <script src="dms.js?v=20261228-621"></script>
   <script src="media-capture.js?v=20261226-572"></script>
   <script src="sport.js?v=20261229-642"></script>
-  <script src="inventory.js?v=20261230-646"></script>
+  <script src="inventory.js?v=20261230-647"></script>
   <script src="lager.js?v=20261229-636"></script>
   <script src="nonfood.js?v=20261222-558"></script>
   <script src="pharmacy.js?v=20261223-564"></script>
