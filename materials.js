@@ -1988,17 +1988,17 @@ function matRenderDirectory() {
   const suppLabel = phStats.supps > 0 ? `${suppBase} (${phStats.supps})` : suppBase;
   return `
     <div class="space-y-2.5">
-      <div class="flex flex-col md:flex-row items-stretch md:items-center gap-2 w-full">
-        <div class="relative flex-1 w-full min-w-0">
-          <span class="absolute left-3.5 top-1/2 -translate-y-1/2 text-zinc-400 pointer-events-none">${typeof uiIcon === 'function' ? uiIcon('search', 'w-4 h-4') : ''}</span>
+      <div class="flex flex-col md:flex-row items-stretch md:items-center gap-1.5 w-full min-w-0">
+        <div class="relative flex-1 w-full md:w-auto min-w-0">
+          <span class="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400 pointer-events-none">${typeof uiIcon === 'function' ? uiIcon('search', 'w-4 h-4') : ''}</span>
           <input id="matDirSearchInput" type="text" inputmode="search" autocomplete="off" value="${invEsc(matDirQ)}" oninput="matDirSetQ(this.value)" placeholder="${typeof t === 'function' ? t('mat.searchPh') : 'Art.-Nr., Artikel, Wirkstoff, EAN oder Kategorie suchen'}"
-            class="w-full min-h-[40px] bg-card border border-border rounded-xl pl-10 pr-9 py-2 text-sm text-white placeholder:text-zinc-500 outline-none focus:border-cyan-500" />
+            class="w-full min-h-[38px] bg-card border border-border rounded-xl pl-9 pr-8 py-1.5 text-sm text-white placeholder:text-zinc-500 outline-none focus:border-cyan-500" />
           <button id="matDirClearBtn" type="button" onclick="matDirQ=''; const i=document.getElementById('matDirSearchInput'); if(i){i.value='';i.focus();} matDirRefresh()" aria-label="${typeof t === 'function' ? t('mat.clearSearchAria') : 'Suche leeren'}"
-            class="${String(matDirQ || '').trim() ? '' : 'hidden '}absolute right-2.5 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full bg-zinc-800 hover:bg-zinc-700 text-zinc-300 hover:text-white text-xs flex items-center justify-center transition">✕</button>
+            class="${String(matDirQ || '').trim() ? '' : 'hidden '}absolute right-2 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full bg-zinc-800 hover:bg-zinc-700 text-zinc-300 hover:text-white text-xs flex items-center justify-center transition">✕</button>
         </div>
-        <div class="flex items-center gap-1.5 shrink-0">
+        <div class="flex items-center gap-1.5 shrink-0 min-w-0 max-w-full">
           <select id="matDirSortSelect" onchange="matDirSetSort(this.value)" aria-label="Sortierung"
-            class="flex-1 md:flex-none min-h-[40px] bg-card border border-border rounded-xl px-2.5 py-2 text-xs font-medium text-zinc-300 outline-none focus:border-cyan-500">
+            class="flex-1 md:flex-none min-h-[38px] bg-card border border-border rounded-xl px-2 py-1.5 text-xs font-medium text-zinc-300 outline-none focus:border-cyan-500">
             <option value="name" ${matDirSort === 'name' ? 'selected' : ''}>Name A–Z</option>
             <option value="article_asc" ${matDirSort === 'article_asc' ? 'selected' : ''}>Art.-Nr. ↑</option>
             <option value="article_desc" ${matDirSort === 'article_desc' ? 'selected' : ''}>Art.-Nr. ↓</option>
@@ -2006,9 +2006,9 @@ function matRenderDirectory() {
           ${typeof pantryFilterPickerHtml === 'function' ? pantryFilterPickerHtml('items') : ''}
           ${typeof pantryGroupSelectHtml === 'function' ? pantryGroupSelectHtml('items') : ''}
           ${typeof openBarcodeModal === 'function' ? `<button type="button" onclick="openBarcodeModal('material_jump')" title="Barcode scannen &amp; direkt öffnen" aria-label="Barcode scannen"
-            class="shrink-0 min-h-[40px] min-w-[40px] px-2.5 py-2 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/35 text-cyan-300 text-xs font-semibold flex items-center justify-center gap-1 transition">${uiIcon('barcode', 'w-4 h-4')}</button>` : ''}
+            class="shrink-0 min-h-[38px] min-w-[38px] px-2 py-1.5 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/35 text-cyan-300 text-xs font-semibold flex items-center justify-center transition">${uiIcon('barcode', 'w-4 h-4')}</button>` : ''}
           ${typeof invSetTab === 'function' ? `<button type="button" onclick="invSetTab('maintenance')" title="${typeof t === 'function' ? t('lg.maintBtnTitle') : 'Wartung &amp; Datenpflege'}" aria-label="${typeof t === 'function' ? t('lg.maintBtnAria') : 'Wartung &amp; Datenpflege öffnen'}"
-            class="hidden md:flex shrink-0 min-h-[40px] min-w-[40px] px-2.5 py-2 rounded-xl bg-card border border-border text-zinc-300 hover:text-white text-xs font-semibold items-center justify-center transition">${uiIcon('wrench', 'w-4 h-4')}</button>` : ''}
+            class="hidden md:flex shrink-0 min-h-[38px] min-w-[38px] px-2 py-1.5 rounded-xl bg-card border border-border text-zinc-300 hover:text-white text-xs font-semibold items-center justify-center transition">${uiIcon('wrench', 'w-4 h-4')}</button>` : ''}
           ${typeof pantryColPickerHtml === 'function' ? pantryColPickerHtml('items') : ''}
         </div>
       </div>

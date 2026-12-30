@@ -503,17 +503,17 @@ function invRenderDocs() {
     <div class="space-y-2.5">
       ${chipsBar}
       ${banner}
-      <div class="flex flex-col md:flex-row gap-2 w-full">
-        <div class="relative w-full flex-1 min-w-0">
-          <span class="absolute left-3.5 top-1/2 -translate-y-1/2 text-zinc-400 pointer-events-none">${uiIcon('search', 'w-4 h-4')}</span>
+      <div class="flex flex-col md:flex-row items-stretch md:items-center gap-1.5 w-full min-w-0">
+        <div class="relative flex-1 w-full md:w-auto min-w-0">
+          <span class="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400 pointer-events-none">${uiIcon('search', 'w-4 h-4')}</span>
           <input id="invDocSearch" type="text" value="${invEsc(invDocQ)}" placeholder="${typeof t === 'function' ? t('bl.searchPh') : 'Belegnummer, Text oder Artikel suchen…'}" oninput="invDocQ = this.value; invDocLimit = 40; invDocRefresh()"
-            class="w-full min-h-[40px] pl-10 pr-9 py-2 rounded-xl bg-card border border-border text-sm text-white placeholder:text-zinc-500 outline-none focus:border-cyan-500" />
+            class="w-full min-h-[38px] pl-9 pr-8 py-1.5 rounded-xl bg-card border border-border text-sm text-white placeholder:text-zinc-500 outline-none focus:border-cyan-500" />
           <button id="invDocClearBtn" type="button" onclick="invDocClear()" aria-label="Belegsuche leeren"
-            class="${String(invDocQ || '').trim() ? '' : 'hidden '}absolute right-2.5 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full bg-zinc-800 hover:bg-zinc-700 text-zinc-300 hover:text-white text-xs flex items-center justify-center transition">✕</button>
+            class="${String(invDocQ || '').trim() ? '' : 'hidden '}absolute right-2 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full bg-zinc-800 hover:bg-zinc-700 text-zinc-300 hover:text-white text-xs flex items-center justify-center transition">✕</button>
         </div>
-        <div class="flex items-center gap-1.5 shrink-0">
+        <div class="flex items-center gap-1.5 shrink-0 min-w-0 max-w-full">
           <button id="invDocRevToggle" type="button" onclick="invDocToggleReversals()" aria-pressed="${invDocHideReversals}" title="${typeof t === 'function' ? t('bl.hideRevTitle') : 'Stornierte Belege und Stornobelege aus- oder einblenden'}"
-            class="flex-1 md:flex-none shrink-0 min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-semibold whitespace-nowrap transition ${invDocHideReversals ? 'bg-cyan-500/15 border-cyan-500/40 text-cyan-300' : 'bg-card border-border text-zinc-400 hover:text-white'}">${uiIcon('ban', 'w-3.5 h-3.5')}<span>${typeof t === 'function' ? t('bl.hideRevLabel') : 'Ohne Storno'}</span></button>
+            class="flex-1 md:flex-none shrink-0 min-h-[38px] inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-xs font-semibold whitespace-nowrap transition ${invDocHideReversals ? 'bg-cyan-500/15 border-cyan-500/40 text-cyan-300' : 'bg-card border-border text-zinc-400 hover:text-white'}">${uiIcon('ban', 'w-3.5 h-3.5')}<span>${typeof t === 'function' ? t('bl.hideRevLabel') : 'Ohne Storno'}</span></button>
           ${typeof pantryFilterPickerHtml === 'function' ? pantryFilterPickerHtml('docs') : ''}
           ${typeof pantryGroupSelectHtml === 'function' ? pantryGroupSelectHtml('docs') : ''}
           ${typeof pantryColPickerHtml === 'function' ? pantryColPickerHtml('docs') : ''}
@@ -542,7 +542,7 @@ function invDocSetHideReversals(hide) {
   const btn = document.getElementById('invDocRevToggle');
   if (btn) {
     btn.setAttribute('aria-pressed', invDocHideReversals ? 'true' : 'false');
-    btn.className = `shrink-0 min-h-[42px] inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl border text-xs font-semibold whitespace-nowrap transition ${invDocHideReversals ? 'bg-cyan-500/15 border-cyan-500/40 text-cyan-300' : 'bg-card border-border text-zinc-400 hover:text-white'}`;
+    btn.className = `flex-1 md:flex-none shrink-0 min-h-[38px] inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-xs font-semibold whitespace-nowrap transition ${invDocHideReversals ? 'bg-cyan-500/15 border-cyan-500/40 text-cyan-300' : 'bg-card border-border text-zinc-400 hover:text-white'}`;
   }
 }
 

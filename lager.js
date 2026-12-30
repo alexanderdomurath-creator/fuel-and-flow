@@ -3521,15 +3521,9 @@ const PANTRY_COLUMN_DEFS = {
       defaultVisible: true,
       locked: false,
       align: 'right',
-      minWidth: 130,
-      gridTrack: '130px',
-      render: ({ m, it, stock, stockText, low }) => {
-        const uLabel = _pcPick(m, 'unitLabel', 'unit_label') || _pcPick(it, 'unitLabel', 'unit_label');
-        const uWeight = _pcPick(m, 'unit_weight_g', 'unitWeightG') || _pcPick(it, 'unit_weight_g', 'unitWeightG');
-        const extra = uLabel || (Number(uWeight) > 0 ? `${Math.round(Number(uWeight))}g/E` : '');
-        const extraHtml = extra ? `<span class="ml-1 text-[10px] text-slate-500">(${_pcEsc(extra)})</span>` : '';
-        return `<span class="text-sm tabular-nums whitespace-nowrap ${stock > 0 ? (low ? 'text-cyan-300 font-semibold' : 'text-zinc-200') : 'text-slate-500'}">${_pcEsc(stockText)}${extraHtml}</span>`;
-      }
+      minWidth: 150,
+      gridTrack: '150px',
+      render: ({ stock, stockText, low }) => `<span class="text-sm tabular-nums whitespace-nowrap ${stock > 0 ? (low ? 'text-cyan-300 font-semibold' : 'text-zinc-200') : 'text-slate-500'}">${_pcEsc(stockText)}</span>`
     },
     {
       key: 'moving_avg_price',
@@ -4329,7 +4323,7 @@ function pantryColSyncBtn(view) {
   const btn = document.getElementById(`pantryColBtn_${view}`);
   if (!btn) return;
   const custom = pantryColIsCustomized(view);
-  btn.className = `shrink-0 min-h-[40px] min-w-[40px] px-2.5 py-2 rounded-xl border text-xs font-semibold flex items-center justify-center relative transition ${custom ? 'bg-cyan-500/15 border-cyan-500/40 text-cyan-300 hover:bg-cyan-500/25' : 'bg-card border-border text-zinc-300 hover:text-white hover:bg-cardHover'}`;
+  btn.className = `shrink-0 min-h-[38px] min-w-[38px] px-2 py-1.5 rounded-xl border text-xs font-semibold flex items-center justify-center relative transition ${custom ? 'bg-cyan-500/15 border-cyan-500/40 text-cyan-300 hover:bg-cyan-500/25' : 'bg-card border-border text-zinc-300 hover:text-white hover:bg-cardHover'}`;
   const dot = btn.querySelector('.pantry-col-dot');
   if (dot) dot.classList.toggle('hidden', !custom);
 }
@@ -4445,7 +4439,7 @@ function pantryColPickerHtml(view) {
     <div id="pantryColWrap_${view}" class="hidden md:block relative shrink-0">
       <button id="pantryColBtn_${view}" type="button" onclick="pantryColToggleMenu('${view}', event)"
         title="Spalten anpassen (ALV-Layout)" aria-label="Spalten anpassen" aria-haspopup="dialog" aria-expanded="${isOpen ? 'true' : 'false'}"
-        class="shrink-0 min-h-[40px] min-w-[40px] px-2.5 py-2 rounded-xl border text-xs font-semibold flex items-center justify-center relative transition ${custom ? 'bg-cyan-500/15 border-cyan-500/40 text-cyan-300 hover:bg-cyan-500/25' : 'bg-card border-border text-zinc-300 hover:text-white hover:bg-cardHover'}">
+        class="shrink-0 min-h-[38px] min-w-[38px] px-2 py-1.5 rounded-xl border text-xs font-semibold flex items-center justify-center relative transition ${custom ? 'bg-cyan-500/15 border-cyan-500/40 text-cyan-300 hover:bg-cyan-500/25' : 'bg-card border-border text-zinc-300 hover:text-white hover:bg-cardHover'}">
         ${typeof uiIcon === 'function' ? uiIcon('gear', 'w-4 h-4') : '⚙'}
         <span class="pantry-col-dot ${custom ? '' : 'hidden '}absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-cyan-400"></span>
       </button>
@@ -4656,11 +4650,11 @@ function pantryGroupSelectHtml(view) {
   return `
     <div class="hidden md:flex items-center gap-1 shrink-0">
       <select id="pantryGroupSelect_${view}" onchange="pantryGroupSet('${view}', this.value)" aria-label="Gruppieren nach" title="Gruppieren nach"
-        class="min-h-[40px] max-w-[170px] bg-card border ${active !== 'none' ? 'border-cyan-500/40 text-cyan-300' : 'border-border text-zinc-300'} rounded-xl px-2.5 py-2 text-xs font-medium outline-none focus:border-cyan-500">
+        class="min-h-[38px] max-w-[140px] bg-card border ${active !== 'none' ? 'border-cyan-500/40 text-cyan-300' : 'border-border text-zinc-300'} rounded-xl px-2 py-1.5 text-xs font-medium outline-none focus:border-cyan-500">
         ${defs.map(d => `<option value="${_pcEsc(d.key)}" ${active === d.key ? 'selected' : ''}>${_pcEsc(d.key === 'none' ? 'Gruppieren: Keine' : `Gruppe: ${d.label}`)}</option>`).join('')}
       </select>
       <button id="pantryGroupToggleAll_${view}" type="button" onclick="pantryGroupToggleAll('${view}')" title="Alle Gruppen ein-/ausklappen" aria-label="Alle Gruppen ein-/ausklappen"
-        class="${active === 'none' ? 'hidden ' : ''}shrink-0 min-h-[40px] min-w-[36px] px-2 rounded-xl bg-card hover:bg-cardHover border border-border text-zinc-300 hover:text-white text-xs font-semibold flex items-center justify-center transition">⇅</button>
+        class="${active === 'none' ? 'hidden ' : ''}shrink-0 min-h-[38px] min-w-[32px] px-1.5 rounded-xl bg-card hover:bg-cardHover border border-border text-zinc-300 hover:text-white text-xs font-semibold flex items-center justify-center transition">⇅</button>
     </div>`;
 }
 
@@ -4957,7 +4951,7 @@ function pantryFilterSyncUi(view, rebuildBody) {
   const cnt = pantryFilterActiveCount(view);
   const btn = document.getElementById(`pantryFilterBtn_${view}`);
   if (btn) {
-    btn.className = `shrink-0 min-h-[40px] inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-semibold whitespace-nowrap transition ${cnt > 0 ? 'bg-cyan-500/15 border-cyan-500/40 text-cyan-300 hover:bg-cyan-500/25' : 'bg-card border-border text-zinc-300 hover:text-white hover:bg-cardHover'}`;
+    btn.className = `shrink-0 min-h-[38px] inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-xs font-semibold whitespace-nowrap transition ${cnt > 0 ? 'bg-cyan-500/15 border-cyan-500/40 text-cyan-300 hover:bg-cyan-500/25' : 'bg-card border-border text-zinc-300 hover:text-white hover:bg-cardHover'}`;
     const lbl = btn.querySelector('.pantry-filter-lbl');
     if (lbl) lbl.textContent = cnt > 0 ? `Filter (${cnt})` : 'Filter';
   }
@@ -5018,7 +5012,7 @@ function pantryFilterPickerHtml(view) {
     <div id="pantryFilterWrap_${view}" class="hidden md:block relative shrink-0">
       <button id="pantryFilterBtn_${view}" type="button" onclick="pantryFilterToggleMenu('${view}', event)"
         title="Nach Dimensionen filtern" aria-label="Filter öffnen" aria-haspopup="dialog" aria-expanded="${isOpen ? 'true' : 'false'}"
-        class="shrink-0 min-h-[40px] inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-semibold whitespace-nowrap transition ${cnt > 0 ? 'bg-cyan-500/15 border-cyan-500/40 text-cyan-300 hover:bg-cyan-500/25' : 'bg-card border-border text-zinc-300 hover:text-white hover:bg-cardHover'}">
+        class="shrink-0 min-h-[38px] inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-xs font-semibold whitespace-nowrap transition ${cnt > 0 ? 'bg-cyan-500/15 border-cyan-500/40 text-cyan-300 hover:bg-cyan-500/25' : 'bg-card border-border text-zinc-300 hover:text-white hover:bg-cardHover'}">
         <span class="pantry-filter-lbl">${cnt > 0 ? `Filter (${cnt})` : 'Filter'}</span>
       </button>
       <div id="pantryFilterMenu_${view}" role="dialog" aria-label="Filter"
