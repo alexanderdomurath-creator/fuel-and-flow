@@ -2844,14 +2844,461 @@ function invLinkSelectHtml(i, it) {
       </select></label>`;
 }
 
+// ---------- Review-Modal: Inline-Editing, Artikelstamm-Suggestions & Quick-Delete ----------
+let invLastDeletedItem = null; // { item, index, timer }
+let invSuggestMatches = [];
+let invSuggestActiveIdx = -1;
+let invSuggestBlurTimer = null;
+let invReviewCatalogCache = null;
+
+function invReviewInvalidateCatalog() {
+  invReviewCatalogCache = null;
+}
+
+function invBuildCatalogSuggestions() {
+  if (invReviewCatalogCache) return invReviewCatalogCache;
+  invEnsureState();
+  const byNorm = new Map();
+
+  const fmtPriceHint = (per100, unit) => {
+    const p = Number(per100);
+    if (!(p > 0) || !Number.isFinite(p)) return '';
+    const u = unit === 'ml' ? '100 ml' : (invIsDiscreteUnit(unit) ? unit : '100 g');
+    return `~${invEur(p)}/${u}`;
+  };
+
+  // 1) Aktive Artikel aus state.inventory (bevorzugt, da vollständige Einheiten-/Kategorie-Infos)
+  Object.values(state.inventory || {}).forEach(it => {
+    if (!it || !it.name) return;
+    if (typeof invIsActiveItem === 'function' && !invIsActiveItem(it)) return;
+    const norm = invNormalizeText(it.name);
+    if (!norm) return;
+    const unit = it.unit || 'g';
+    let lastPricePer100 = 0;
+    if (Number(it.movingAvgPrice) > 0) lastPricePer100 = invIsDiscreteUnit(unit) ? Number(it.movingAvgPrice) : Number(it.movingAvgPrice) * 100;
+    else if (Number(it.currentGrams) > 0 && Number(it.totalValue) > 0) {
+      const perUnit = Number(it.totalValue) / Number(it.currentGrams);
+      lastPricePer100 = invIsDiscreteUnit(unit) ? perUnit : perUnit * 100;
+    }
+    byNorm.set(norm, {
+      key: it.foodId || invSlug(it.name),
+      materialId: it.materialId || '',
+      name: String(it.name).trim(),
+      normName: norm,
+      aliases: Array.isArray(it.aliases) ? it.aliases.map(invNormalizeText).filter(Boolean) : [],
+      unit,
+      packSize: Number(it.defaultPackSize || it.unitSize) || 0,
+      unitWeightG: Number(it.unit_weight_g || it.unitSize) || 0,
+      category: String(it.category || '').trim(),
+      accountTag: String(it.accountTag || '').trim(),
+      nonFood: !!it.nonFood,
+      trackDiscreteUnits: !!it.trackDiscreteUnits,
+      pieceCountManualOverride: it.pieceCountManualOverride === true,
+      unitLabel: String(it.unitLabel || '').trim(),
+      lastPriceLabel: fmtPriceHint(lastPricePer100, unit),
+      source: 'inventory'
+    });
+  });
+
+  // 2) Materialstamm (state.materials) ergänzen (Alias- & Preisinfos anreichern oder neue Einträge aufnehmen)
+  const mats = Array.isArray(state.materials) ? state.materials : [];
+  mats.forEach(m => {
+    if (!m || !m.name) return;
+    if (m.materialType && m.materialType !== 'RAW') return;
+    if (typeof isDeletedId === 'function' && m.id && isDeletedId(m.id)) return;
+    const norm = invNormalizeText(m.name);
+    if (!norm) return;
+    const aliases = Array.isArray(m.aliases) ? m.aliases.map(invNormalizeText).filter(Boolean) : [];
+    const existing = byNorm.get(norm);
+    if (existing) {
+      if (!existing.materialId && m.id) existing.materialId = m.id;
+      if (!existing.packSize && Number(m.defaultPackSize) > 0) existing.packSize = Number(m.defaultPackSize);
+      if (!existing.lastPriceLabel) {
+        const u = existing.unit || m.unit || 'g';
+        const price = Number(m.movingAvgPrice) > 0
+          ? (invIsDiscreteUnit(u) ? Number(m.movingAvgPrice) : Number(m.movingAvgPrice) * 100)
+          : Number(m.estPricePer100) || 0;
+        existing.lastPriceLabel = fmtPriceHint(price, u);
+      }
+      aliases.forEach(a => { if (!existing.aliases.includes(a)) existing.aliases.push(a); });
+      return;
+    }
+    const unit = m.unit || 'g';
+    const price = Number(m.movingAvgPrice) > 0
+      ? (invIsDiscreteUnit(unit) ? Number(m.movingAvgPrice) : Number(m.movingAvgPrice) * 100)
+      : Number(m.estPricePer100) || 0;
+    byNorm.set(norm, {
+      key: m.key || invSlug(m.name),
+      materialId: m.id || '',
+      name: String(m.name).trim(),
+      normName: norm,
+      aliases,
+      unit,
+      packSize: Number(m.defaultPackSize) || 0,
+      unitWeightG: Number(m.unitWeightG || m.unit_weight_g) || 0,
+      category: String(m.category || '').trim(),
+      accountTag: String(m.accountTag || '').trim(),
+      nonFood: !!m.nonFood,
+      trackDiscreteUnits: false,
+      pieceCountManualOverride: false,
+      unitLabel: '',
+      lastPriceLabel: fmtPriceHint(price, unit),
+      source: 'material'
+    });
+  });
+
+  invReviewCatalogCache = Array.from(byNorm.values());
+  return invReviewCatalogCache;
+}
+
+function invLevenshteinSmall(a, b, maxDist = 2) {
+  if (a === b) return 0;
+  const la = a.length, lb = b.length;
+  if (Math.abs(la - lb) > maxDist) return maxDist + 1;
+  if (!la || !lb) return Math.max(la, lb);
+  const prev = new Array(lb + 1);
+  for (let j = 0; j <= lb; j++) prev[j] = j;
+  for (let i = 1; i <= la; i++) {
+    let cur = [i];
+    let minRow = i;
+    const ca = a.charCodeAt(i - 1);
+    for (let j = 1; j <= lb; j++) {
+      const cost = ca === b.charCodeAt(j - 1) ? 0 : 1;
+      const val = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + cost);
+      cur.push(val);
+      if (val < minRow) minRow = val;
+    }
+    if (minRow > maxDist) return maxDist + 1;
+    for (let j = 0; j <= lb; j++) prev[j] = cur[j];
+  }
+  return prev[lb];
+}
+
+function invMatchCatalogSuggestions(query, limit = 7) {
+  const qNorm = invNormalizeText(query);
+  if (!qNorm) return [];
+  const qCompact = qNorm.replace(/\s+/g, '');
+  const qTokens = qNorm.split(' ').filter(Boolean);
+  const catalog = invBuildCatalogSuggestions();
+  const scored = [];
+
+  for (let i = 0; i < catalog.length; i++) {
+    const entry = catalog[i];
+    const n = entry.normName;
+    const nCompact = n.replace(/\s+/g, '');
+    let score = 0;
+
+    if (n === qNorm) score = 1000;
+    else if (n.startsWith(qNorm)) score = 800;
+    else if (n.includes(qNorm)) score = 600;
+    else if (qCompact.length >= 3 && nCompact.includes(qCompact)) score = 500;
+    else if (entry.aliases.some(a => a === qNorm || a.startsWith(qNorm) || a.includes(qNorm))) score = 460;
+    else if (qTokens.length) {
+      const nTokens = n.split(' ').filter(Boolean);
+      let hits = 0;
+      for (const qt of qTokens) {
+        if (qt.length < 2) continue;
+        const maxD = qt.length >= 7 ? 2 : (qt.length >= 4 ? 1 : 0);
+        const matched = nTokens.some(nt => nt.startsWith(qt) || (maxD > 0 && invLevenshteinSmall(qt, nt, maxD) <= maxD));
+        if (matched) hits++;
+      }
+      if (hits > 0 && hits === qTokens.filter(t => t.length >= 2).length) {
+        score = 320 + hits * 20;
+      } else if (hits > 0) {
+        score = 180 + hits * 20;
+      }
+    }
+
+    if (score > 0) {
+      // Aktive Lagerartikel bei Gleichstand leicht bevorzugen
+      if (entry.source === 'inventory') score += 5;
+      scored.push({ entry, score });
+    }
+  }
+
+  scored.sort((a, b) => b.score - a.score || a.entry.name.length - b.entry.name.length || a.entry.name.localeCompare(b.entry.name));
+  return scored.slice(0, limit).map(s => s.entry);
+}
+
+function invCloseSuggest() {
+  if (invSuggestBlurTimer) { clearTimeout(invSuggestBlurTimer); invSuggestBlurTimer = null; }
+  invSuggestActiveIdx = -1;
+  invSuggestMatches = [];
+  const pop = typeof document !== 'undefined' ? document.getElementById('invSuggestPopover') : null;
+  if (pop) { pop.classList.add('hidden'); pop.innerHTML = ''; }
+}
+
+function invScheduleCloseSuggest() {
+  if (invSuggestBlurTimer) clearTimeout(invSuggestBlurTimer);
+  invSuggestBlurTimer = setTimeout(() => invCloseSuggest(), 160);
+}
+
+function invPositionSuggestPopover(inputEl) {
+  const pop = document.getElementById('invSuggestPopover');
+  const modal = document.querySelector('.inv-review-modal');
+  const footer = modal ? modal.querySelector('.inv-review-footer') : null;
+  if (!pop || !modal || !inputEl) return;
+  const mRect = modal.getBoundingClientRect();
+  const iRect = inputEl.getBoundingClientRect();
+  const fTop = footer ? footer.getBoundingClientRect().top : mRect.bottom;
+  const spaceBelow = Math.max(0, fTop - iRect.bottom - 8);
+  const header = modal.querySelector('.inv-review-header');
+  const hBottom = header ? header.getBoundingClientRect().bottom : mRect.top;
+  const spaceAbove = Math.max(0, iRect.top - hBottom - 8);
+  const placeAbove = spaceBelow < 150 && spaceAbove > spaceBelow;
+  const maxH = Math.min(240, Math.max(96, placeAbove ? spaceAbove : spaceBelow));
+
+  const left = Math.max(8, Math.min(iRect.left - mRect.left, mRect.width - 268));
+  const width = Math.min(mRect.width - 16, Math.max(240, iRect.width + 48));
+  pop.style.left = `${left}px`;
+  pop.style.width = `${width}px`;
+  pop.style.maxHeight = `${maxH}px`;
+  if (placeAbove) {
+    pop.style.top = 'auto';
+    pop.style.bottom = `${Math.max(8, mRect.bottom - iRect.top + 4)}px`;
+  } else {
+    pop.style.bottom = 'auto';
+    pop.style.top = `${Math.max(8, iRect.bottom - mRect.top + 4)}px`;
+  }
+}
+
+function invOpenSuggest(i, inputEl) {
+  if (!invDraft || !invDraft.items[i] || !inputEl) return;
+  if (invSuggestBlurTimer) { clearTimeout(invSuggestBlurTimer); invSuggestBlurTimer = null; }
+  const q = inputEl.value || '';
+  const matches = invMatchCatalogSuggestions(q, 7);
+  const pop = document.getElementById('invSuggestPopover');
+  if (!pop) return;
+  if (!matches.length || !q.trim()) {
+    invCloseSuggest();
+    return;
+  }
+  invSuggestActiveIdx = i;
+  invSuggestMatches = matches;
+  pop.innerHTML = matches.map((m, idx) => {
+    const meta = [m.unit, m.category, m.lastPriceLabel].filter(Boolean).join(' · ');
+    return `<button type="button" onpointerdown="event.preventDefault(); invApplySuggestion(${i}, ${idx})"
+      class="w-full text-left px-3 py-2 border-b border-zinc-800/70 last:border-b-0 hover:bg-cyan-500/15 active:bg-cyan-500/25 transition flex items-center justify-between gap-2">
+      <div class="min-w-0">
+        <div class="text-xs font-medium text-white truncate">${invEsc(m.name)}</div>
+        ${meta ? `<div class="text-[10px] text-zinc-400 truncate">${invEsc(meta)}</div>` : ''}
+      </div>
+      <span class="shrink-0 px-1.5 py-0.5 rounded bg-zinc-900 border border-zinc-700/70 text-[9px] font-semibold uppercase tracking-wide ${m.source === 'inventory' ? 'text-cyan-300' : 'text-zinc-400'}">${m.source === 'inventory' ? 'Lager' : 'Stamm'}</span>
+    </button>`;
+  }).join('');
+  pop.classList.remove('hidden');
+  invPositionSuggestPopover(inputEl);
+}
+
+function invApplySuggestion(i, matchIdx) {
+  const it = invDraft && invDraft.items[i];
+  const m = invSuggestMatches[matchIdx];
+  invCloseSuggest();
+  if (!it || !m) return;
+  it.name = m.name;
+  it.invKey = m.key || invSlug(m.name);
+  if (m.materialId) it.materialId = m.materialId;
+  it.known = true;
+  it.aliasKnown = false;
+  if (m.unit && it.accountTag !== 'FUEL') it.unit = m.unit;
+  if (m.category && (!it.category || it.category === 'Sonstiges')) it.category = m.category;
+  if (!(Number(it.packSizeGrams) > 0) && m.packSize > 0) it.packSizeGrams = m.packSize;
+  if (!(Number(it.unitWeightG) > 0) && m.unitWeightG > 0) it.unitWeightG = m.unitWeightG;
+  if (m.accountTag && typeof saEnabled === 'function' && saEnabled() && typeof saTagToConsumption === 'function' && SA_TAGS[m.accountTag] && !it.depositSuppressed) {
+    it.accountTag = m.accountTag;
+    it.consumptionType = saTagToConsumption(m.accountTag, it.consumptionType);
+  }
+  if (m.pieceCountManualOverride) {
+    it.trackDiscreteUnits = !!m.trackDiscreteUnits;
+    it.pieceCountManualOverride = true;
+    if (m.unitLabel) it.unitLabel = m.unitLabel;
+  } else {
+    const invObj = state.inventory && state.inventory[it.invKey];
+    invApplyDraftPieceTracking(it, invObj || null);
+  }
+  // Wichtig: Preis (it.totalPrice) wird NICHT überschrieben!
+  invRenderReview();
+}
+
+function invClearNameInput(i) {
+  const el = document.getElementById(`invNameInput${i}`);
+  if (!el || !invDraft || !invDraft.items[i]) return;
+  el.value = '';
+  const clearBtn = document.getElementById(`invNameClear${i}`);
+  if (clearBtn) clearBtn.classList.remove('has-val');
+  el.focus();
+  invCloseSuggest();
+}
+
+function invDraftFieldFocus(el, i, field) {
+  const row = el && el.closest ? el.closest('.inv-swipe-wrap') : null;
+  if (row) {
+    setTimeout(() => {
+      try { row.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } catch (e) {}
+    }, 120);
+  }
+  if (field === 'name') invOpenSuggest(i, el);
+}
+
+function invDraftSetLive(i, field, value, el) {
+  const it = invDraft && invDraft.items[i];
+  if (!it) return;
+  if (field === 'name') {
+    it.name = String(value || '');
+    const clearBtn = document.getElementById(`invNameClear${i}`);
+    if (clearBtn) clearBtn.classList.toggle('has-val', !!it.name.trim());
+    if (el) invOpenSuggest(i, el);
+    return;
+  }
+  const n = invNum(value, 0);
+  if (field === 'totalPrice') it.totalPrice = invRound(n, 2);
+  else if (field === 'quantity') it.quantity = Math.max(0, n) || 1;
+  else if (field === 'packSizeGrams') it.packSizeGrams = Math.max(0, n);
+  // Live-Warnung pro Zeile aktualisieren ohne Fokus zu verlieren
+  const warnEl = document.getElementById(`invRowWarn${i}`);
+  if (warnEl) {
+    const grams = (Number(it.quantity) || 0) * (Number(it.packSizeGrams) || 0);
+    warnEl.classList.toggle('hidden', !(it.consumptionType === 'STOCK' && grams <= 0));
+  }
+  const guestEl = document.getElementById(`invRowGuest${i}`);
+  if (guestEl && it.guestPct > 0) {
+    const share = invGuestPct(it) / 100;
+    guestEl.textContent = `Dein Anteil: ${invEur((Number(it.totalPrice) || 0) * (1 - share))} · Dritte: ${invEur((Number(it.totalPrice) || 0) * share)}${it.logToDaily && invGuestPct(it) < 100 ? ` · ins Log: ${Math.round((Number(it.estKcal) || 0) * (1 - share))} kcal` : ''}`;
+  }
+  invSyncTipInputs();
+}
+
+function invClearUndoBanner() {
+  if (invLastDeletedItem && invLastDeletedItem.timer) {
+    clearTimeout(invLastDeletedItem.timer);
+  }
+  invLastDeletedItem = null;
+  const el = typeof document !== 'undefined' ? document.getElementById('invUndoBanner') : null;
+  if (el) { el.classList.add('hidden'); el.innerHTML = ''; }
+}
+
+function invRenderUndoBanner() {
+  const el = typeof document !== 'undefined' ? document.getElementById('invUndoBanner') : null;
+  if (!el) return;
+  if (!invLastDeletedItem || !invLastDeletedItem.item) {
+    el.classList.add('hidden');
+    el.innerHTML = '';
+    return;
+  }
+  const name = invLastDeletedItem.item.name || invLastDeletedItem.item.rawName || 'Position';
+  el.classList.remove('hidden');
+  el.innerHTML = `<div class="px-3 py-2 bg-zinc-800/95 border-t border-zinc-700 flex items-center justify-between gap-2 text-xs text-zinc-100">
+    <span class="truncate">Entfernt: <strong>${invEsc(name)}</strong></span>
+    <button type="button" onclick="invDraftUndoDelete()" class="shrink-0 px-2.5 py-1 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/35 border border-cyan-500/40 text-cyan-300 font-semibold">Rückgängig</button>
+  </div>`;
+}
+
+function invDraftDeleteItem(i) {
+  if (!invDraft || !Array.isArray(invDraft.items) || i < 0 || i >= invDraft.items.length) return;
+  invCloseSuggest();
+  if (invLastDeletedItem && invLastDeletedItem.timer) clearTimeout(invLastDeletedItem.timer);
+  const removed = invDraft.items.splice(i, 1)[0];
+  const timer = setTimeout(() => {
+    invLastDeletedItem = null;
+    const el = typeof document !== 'undefined' ? document.getElementById('invUndoBanner') : null;
+    if (el) { el.classList.add('hidden'); el.innerHTML = ''; }
+  }, 6000);
+  invLastDeletedItem = { item: removed, index: i, timer };
+  invRenderReview();
+}
+
+function invDraftUndoDelete() {
+  if (!invDraft || !Array.isArray(invDraft.items) || !invLastDeletedItem) return;
+  const { item, index, timer } = invLastDeletedItem;
+  if (timer) clearTimeout(timer);
+  const insertAt = Math.min(Math.max(0, index), invDraft.items.length);
+  invDraft.items.splice(insertAt, 0, item);
+  invLastDeletedItem = null;
+  invRenderReview();
+}
+
+function invBindReviewSwipe(listEl) {
+  if (!listEl) return;
+  let stateSwipe = null;
+
+  listEl.addEventListener('touchstart', (e) => {
+    if (!e.touches || e.touches.length !== 1) return;
+    const target = e.target;
+    if (target.closest('input, select, textarea, button, summary, details[open]')) return;
+    const card = target.closest('.inv-swipe-card');
+    if (!card) return;
+    // Kein Swipe, wenn in dieser Zeile gerade ein Input fokussiert ist
+    if (document.activeElement && card.contains(document.activeElement) && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)) return;
+    const t = e.touches[0];
+    stateSwipe = {
+      card,
+      wrap: card.closest('.inv-swipe-wrap'),
+      idx: parseInt(card.getAttribute('data-idx'), 10),
+      startX: t.clientX,
+      startY: t.clientY,
+      dx: 0,
+      locked: null
+    };
+  }, { passive: true });
+
+  listEl.addEventListener('touchmove', (e) => {
+    if (!stateSwipe || !e.touches || e.touches.length !== 1) return;
+    const t = e.touches[0];
+    const dx = t.clientX - stateSwipe.startX;
+    const dy = t.clientY - stateSwipe.startY;
+    if (!stateSwipe.locked) {
+      if (Math.abs(dx) < 10 && Math.abs(dy) < 10) return;
+      if (dx < 0 && Math.abs(dx) > Math.abs(dy) * 1.4) {
+        stateSwipe.locked = 'x';
+        stateSwipe.card.classList.add('is-swiping');
+        invCloseSuggest();
+      } else {
+        stateSwipe.locked = 'y';
+        return;
+      }
+    }
+    if (stateSwipe.locked !== 'x') return;
+    e.preventDefault();
+    const clamped = Math.min(0, dx);
+    stateSwipe.dx = clamped;
+    stateSwipe.card.style.transform = `translateX(${clamped}px)`;
+  }, { passive: false });
+
+  const endSwipe = () => {
+    if (!stateSwipe) return;
+    const s = stateSwipe;
+    stateSwipe = null;
+    s.card.classList.remove('is-swiping');
+    if (s.locked !== 'x') return;
+    const width = s.card.offsetWidth || 320;
+    if (-s.dx >= width * 0.35 && Number.isFinite(s.idx)) {
+      s.card.style.transform = `translateX(${-width}px)`;
+      if (s.wrap) {
+        s.wrap.style.maxHeight = `${s.wrap.offsetHeight}px`;
+        requestAnimationFrame(() => s.wrap.classList.add('is-removing'));
+      }
+      setTimeout(() => invDraftDeleteItem(s.idx), 200);
+    } else {
+      s.card.style.transform = '';
+    }
+  };
+
+  listEl.addEventListener('touchend', endSwipe, { passive: true });
+  listEl.addEventListener('touchcancel', endSwipe, { passive: true });
+  listEl.addEventListener('scroll', () => {
+    if (invSuggestActiveIdx >= 0) invCloseSuggest();
+  }, { passive: true });
+}
+
 function invRenderReview() {
   if (!invDraft) return;
   invAutoLinkDirect();
+  invReviewInvalidateCatalog();
   // Scrollposition merken: openModal baut das Fenster neu auf, sonst springt die Liste zurück zur ersten Position
   const prevList = document.getElementById('invReviewList');
-  const prevBox = document.getElementById('modal-box');
   const listTop = prevList ? prevList.scrollTop : 0;
-  const boxTop = prevList && prevBox ? prevBox.scrollTop : 0;
+  const count = invDraft.items.length;
+
   const rows = invDraft.items.map((it, i) => {
     const grams = (Number(it.quantity) || 0) * (Number(it.packSizeGrams) || 0);
     const type = it.consumptionType;
@@ -2863,182 +3310,254 @@ function invRenderReview() {
       ? uwGramsToPieces(grams, uwRes.unit_weight_g, { mode: 'stock' })
       : null;
     const seg = INV_CONS_TYPES.map(t => `<button type="button" onclick="invDraftSet(${i}, 'consumptionType', '${t}')" aria-pressed="${type === t}"
-        class="flex-1 px-1.5 py-1 text-[10px] font-semibold transition ${type === t ? (t === 'STOCK' ? 'bg-cyan-500 text-zinc-950' : t === 'DIRECT_FOOD' ? 'bg-sky-400 text-zinc-950' : 'bg-zinc-600 text-white') : 'bg-zinc-950 text-zinc-400 hover:text-white'}">${INV_CONS_LABELS[t]}</button>`).join('');
+        class="px-1.5 py-0.5 text-[10px] font-semibold transition leading-tight ${type === t ? (t === 'STOCK' ? 'bg-cyan-500 text-zinc-950' : t === 'DIRECT_FOOD' ? 'bg-sky-400 text-zinc-950' : 'bg-zinc-600 text-white') : 'bg-zinc-950 text-zinc-400 hover:text-white'}">${INV_CONS_LABELS[t]}</button>`).join('');
+    const showDetailsOpen = !!it.disputeOpen;
+    const curAct = typeof CO2_ACTIVITIES !== 'undefined'
+      ? (it.activityType !== undefined ? it.activityType : (typeof co2ClassifyItem === 'function' ? co2ClassifyItem(it, invDraft.store) : ''))
+      : '';
+    const hasCo2 = typeof CO2_ACTIVITIES !== 'undefined' && (it.activityType || type !== 'NON_FOOD' || it.accountTag === 'FUEL' || it.unit === 'l');
+    const unitLabel = it.unit === 'l' ? 'l' : (it.unit || 'g');
+    const borderCls = type === 'STOCK'
+      ? 'bg-zinc-900/95 border-border'
+      : (type === 'DIRECT_FOOD' ? 'bg-zinc-900/95 border-sky-500/35' : 'bg-zinc-950/75 border-zinc-800/90 opacity-85');
     return `
-      <div class="rounded-2xl border ${type === 'STOCK' ? 'bg-zinc-900/90 border-border' : type === 'DIRECT_FOOD' ? 'bg-zinc-900/90 border-sky-500/30' : 'bg-zinc-950/60 border-zinc-800 opacity-80'} p-2.5 space-y-2">
-        <div class="flex items-start gap-2">
-          <div class="min-w-0 flex-1">
-            <input type="text" value="${invEsc(it.name)}" onchange="invDraftSet(${i}, 'name', this.value)"
-              class="w-full px-2 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-white focus:outline-none focus:border-cyan-500" />
-            <div class="mt-0.5 text-[10px] text-zinc-500 truncate">${invEsc(it.rawName)} · ${invEsc(it.category)}${it.known ? ' · <span class="text-cyan-400">' + (it.aliasKnown ? 'bekannt' : 'Lager-Treffer') + '</span>' : ' · <span class="text-sky-400">neu</span>'}${uwConv ? ` · <span class="text-emerald-400">${uwConv.approx ? '~' : ''}${uwFmtPieces(uwConv.pieces)} Stk (à ${Math.round(uwRes.unit_weight_g)} g)</span>` : ''}</div>
-          </div>
-          <div class="flex w-[9.5rem] shrink-0 rounded-lg overflow-hidden border border-zinc-800" role="group" aria-label="Buchungsart" title="Lager = in den Bestand · Direkt = sofort verzehrt · Sonst. = kein Lebensmittel">${seg}</div>
+      <div class="inv-swipe-wrap">
+        <div class="inv-swipe-bg" aria-hidden="true">
+          ${uiIcon('trash', 'w-4 h-4')}<span>Löschen</span>
         </div>
-        ${it.depositSuppressed
-          ? `<div class="flex flex-wrap items-center gap-1.5">
-              <span class="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-zinc-900 text-zinc-500 border border-zinc-800 line-through">Pfand (1320)</span>
-              <span class="text-[10px] text-cyan-300">Kein Pfand (auswärts/Gastro)${Number(it.origDepositPrice) > 0 ? ` · urspr. ${invEur(it.origDepositPrice)} → reale Ausgabe` : ''}</span>
-            </div>`
-          : (typeof saEnabled === 'function' && saEnabled() && typeof saRenderTagChips === 'function'
-            ? saRenderTagChips(i, it)
-            : `<div class="flex flex-wrap gap-1"><button type="button" onclick="invDraftToggleDeposit(${i})" aria-pressed="${it.accountTag === 'DEPOSIT'}" class="px-2 py-0.5 rounded-md text-[10px] font-semibold transition ${it.accountTag === 'DEPOSIT' ? 'bg-cyan-400 text-zinc-950' : 'bg-zinc-950 text-zinc-500 hover:text-white border border-zinc-800'}">Pfand (1320)</button></div>`)}
-        <div class="grid grid-cols-3 gap-1.5">
-          <label class="text-[10px] text-zinc-500">Anzahl
-            <input type="text" inputmode="decimal" value="${it.quantity}" onchange="invDraftSet(${i}, 'quantity', this.value)"
-              class="mt-0.5 w-full px-2 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-white focus:outline-none focus:border-cyan-500" />
-          </label>
-          <label class="text-[10px] text-zinc-500">${it.unit === 'l' ? 'Liter (l)' : `Inhalt je (${it.unit})`}
-            <input type="text" inputmode="decimal" value="${it.packSizeGrams}" onchange="invDraftSet(${i}, 'packSizeGrams', this.value)"
-              class="mt-0.5 w-full px-2 py-1.5 rounded-lg bg-zinc-950 border ${warn ? 'border-cyan-500/60' : 'border-zinc-800'} text-xs text-white focus:outline-none focus:border-cyan-500" />
-          </label>
-          <label class="text-[10px] text-zinc-500">${it.depositSuppressed ? 'Pfand (€)' : 'Preis (€)'}
-            <input type="text" inputmode="decimal" value="${it.depositSuppressed ? '0,00' : it.totalPrice}" ${it.depositSuppressed ? 'disabled' : `onchange="invDraftSet(${i}, 'totalPrice', this.value)"`}
-              class="mt-0.5 w-full px-2 py-1.5 rounded-lg border border-zinc-800 text-xs ${it.depositSuppressed ? 'bg-zinc-900 text-zinc-500 cursor-not-allowed opacity-70' : 'bg-zinc-950 text-white focus:outline-none focus:border-cyan-500'}" />
-          </label>
-        </div>
-        <div class="flex items-center justify-between gap-2 flex-wrap">
-          <label class="flex items-center gap-1.5 text-[10px] text-zinc-400 cursor-pointer select-none">
-            <input type="checkbox" ${it.trackDiscreteUnits ? 'checked' : ''} onchange="invDraftSet(${i}, 'trackDiscreteUnits', this.checked)" class="accent-cyan-500">
-            <span>Stückzahl mitführen${it.unitLabel && it.trackDiscreteUnits ? ` (${invEsc(it.unitLabel)})` : ''}</span>
-          </label>
-          ${it.trackDiscreteUnits && !it.pieceCountManualOverride
-            ? '<span class="px-1.5 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-[10px]">Automatisch aktiv</span>'
-            : (it.pieceCountManualOverride
-              ? `<span class="inline-flex items-center gap-1.5 text-[10px] text-zinc-500"><span>Manuell</span><button type="button" onclick="invDraftSet(${i}, 'trackDiscreteUnitsAuto', true)" class="text-sky-300 hover:text-sky-200 underline">Auto</button></span>`
-              : '')}
-        </div>
-        ${typeof CO2_ACTIVITIES !== 'undefined' && (it.activityType || type !== 'NON_FOOD' || it.accountTag === 'FUEL' || it.unit === 'l') ? (() => {
-          const curAct = it.activityType !== undefined ? it.activityType : (typeof co2ClassifyItem === 'function' ? co2ClassifyItem(it, invDraft.store) : '');
-          return `<label class="flex items-center justify-between gap-2 text-[10px] text-zinc-500">
-            <span class="shrink-0 inline-flex items-center gap-1">${uiIcon('leaf', 'w-3 h-3 text-emerald-400')}<span>CO₂-Kategorie</span></span>
-            <select onchange="invDraftSet(${i}, 'activityType', this.value)" class="flex-1 min-w-0 px-2 py-1 rounded-lg bg-zinc-950 border border-zinc-800 text-[11px] text-zinc-200 focus:outline-none focus:border-cyan-500">
-              <option value="">– keine CO₂-Buchung –</option>
-              ${CO2_ACTIVITY_IDS.map(id => `<option value="${id}" ${curAct === id ? 'selected' : ''}>${invEsc(CO2_ACTIVITIES[id].label)}</option>`).join('')}
-            </select>
-          </label>`;
-        })() : ''}
-        ${warn ? '<div class="text-[10px] text-cyan-400">Menge unbekannt – wird archiviert, aber nicht in den Bestand gebucht.</div>' : ''}
-        ${type === 'DIRECT_FOOD' ? `
-          ${invLinkSelectHtml(i, it)}
-          ${it.linkEntryId ? '<div class="text-[10px] text-cyan-400">Nährwerte aus dem Log-Eintrag, kein zweiter Log-Eintrag. Der Bon ersetzt den unbewerteten Beleg und wird mit dem Eintrag verknüpft.</div>' : `
-          <div class="flex items-center justify-between gap-2 flex-wrap">
-            <label class="flex items-center gap-1.5 text-[11px] text-zinc-300"><input type="checkbox" ${it.logToDaily ? 'checked' : ''} onchange="invDraftSet(${i}, 'logToDaily', this.checked)" class="accent-sky-400"> Ins heutige Daily Log übernehmen</label>
-            ${it.nutritionSource === 'ai_receipt_estimate' && Number(it.estKcal) > 0 ? `<span class="text-[10px] px-1.5 py-0.5 rounded-md bg-sky-400/15 text-sky-300 border border-sky-400/30">~ ${Math.round(Number(it.estKcal))} kcal · ~ KI (Bon)</span>` : ''}
-          </div>`}
-          ${it.linkEntryId ? '' : `
-          <label class="flex items-center gap-3 min-h-[44px] px-3 rounded-xl border ${it.guestPct > 0 ? 'bg-sky-400/15 border-sky-400/50 text-white' : 'bg-zinc-950 border-zinc-800 text-zinc-300'} text-xs font-medium cursor-pointer select-none">
-            <input type="checkbox" ${it.guestPct > 0 ? 'checked' : ''} onchange="invDraftSet(${i}, 'guestOn', this.checked)" class="accent-sky-400 w-5 h-5 shrink-0"> Für Dritte / eingeladen
-          </label>
-          ${it.guestPct > 0 ? `<div class="flex items-center gap-1.5">
-            <span class="text-[10px] text-zinc-500 mr-0.5">Anteil</span>
-            ${[25, 50, 75, 100].map(v => `<button type="button" onclick="invDraftSet(${i}, 'guestPct', ${v})" aria-pressed="${Math.round(it.guestPct) === v}"
-              class="flex-1 min-h-[40px] rounded-lg border text-xs font-semibold ${Math.round(it.guestPct) === v ? 'bg-sky-400 text-zinc-950 border-sky-400' : 'bg-zinc-950 text-zinc-300 border-zinc-800 hover:text-white'}">${v} %</button>`).join('')}
-            <input type="text" inputmode="decimal" value="${Math.round(it.guestPct * 10) / 10}" onchange="invDraftSet(${i}, 'guestPct', this.value)" aria-label="Anteil in Prozent"
-              class="w-16 min-h-[40px] px-2 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-white text-center focus:outline-none focus:border-sky-400" />
-          </div>` : ''}
-          ${it.guestPct > 0 ? `<div class="text-[10px] text-sky-300">Dein Anteil: ${invEur((Number(it.totalPrice) || 0) * (1 - invGuestPct(it) / 100))} · Dritte: ${invEur((Number(it.totalPrice) || 0) * invGuestPct(it) / 100)}${it.logToDaily && invGuestPct(it) < 100 ? ` · ins Log: ${Math.round((Number(it.estKcal) || 0) * (1 - invGuestPct(it) / 100))} kcal` : ''}</div>` : ''}`}
-          ${it.logToDaily && !it.linkEntryId && invGuestPct(it) < 100 ? `<div class="grid grid-cols-4 gap-1.5">${[['estKcal', 'kcal'], ['estProtein', 'P (g)'], ['estCarbs', 'KH (g)'], ['estFat', 'F (g)']].map(([f, l]) => `
-            <label class="text-[10px] text-zinc-500">${l}
-              <input type="text" inputmode="decimal" value="${Math.round((Number(it[f]) || 0) * 10) / 10}" onchange="invDraftSet(${i}, '${f}', this.value)"
-                class="mt-0.5 w-full px-2 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-white focus:outline-none focus:border-sky-400" />
-            </label>`).join('')}</div>` : ''}` : ''}
-        ${(() => { const ex = type === 'STOCK' ? state.inventory[it.invKey] : null; return ex && ex.currentGrams > 0 && invIsEstimated(ex) ? '<div class="text-[10px] text-sky-300">Bestand war geschätzt – wird mit diesem Bon-Preis neu bewertet.</div>' : ''; })()}
-        <div class="flex justify-end"><button type="button" onclick="invDisputeToggle(${i})" class="inline-flex items-center gap-1 text-[10px] ${it.disputeOpen ? 'text-cyan-300' : 'text-zinc-500 hover:text-cyan-300'}">${uiIcon('flag', 'w-3 h-3')} Einspruch</button></div>
-        ${it.disputeOpen ? `
-          <div class="rounded-xl bg-cyan-500/10 border border-cyan-500/30 p-2 space-y-1.5">
-            <input type="text" id="invDisputeHint${i}" placeholder="Was stimmt nicht? z. B. „1 kg, kein Lebensmittel, Preis 2,49“"
-              class="w-full px-2 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-[11px] text-white focus:outline-none focus:border-cyan-500" />
-            <div class="flex gap-1.5">
-              <button type="button" ${it.disputeBusy ? 'disabled' : ''} onclick="invDisputeReevaluate(${i})" class="flex-1 py-1.5 rounded-lg bg-cyan-500/25 hover:bg-cyan-500/35 text-cyan-100 text-[11px] font-semibold">${it.disputeBusy ? '…' : 'Neu auswerten'}</button>
-              <button type="button" onclick="invDisputeReject(${i})" class="flex-1 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-[11px] font-semibold">Ablehnen</button>
+        <div class="inv-swipe-card rounded-2xl border ${borderCls} px-2.5 py-2 space-y-1.5" data-idx="${i}">
+          <div class="flex items-center gap-1.5">
+            <div class="inv-inline-name-wrap">
+              <input id="invNameInput${i}" type="text" autocomplete="off" enterkeyhint="next"
+                value="${invEsc(it.name)}"
+                onfocus="invDraftFieldFocus(this, ${i}, 'name')"
+                oninput="invDraftSetLive(${i}, 'name', this.value, this)"
+                onchange="invDraftSet(${i}, 'name', this.value)"
+                onblur="invScheduleCloseSuggest()"
+                placeholder="Artikelbezeichnung…"
+                class="inv-inline-input w-full pr-6 text-[13px] font-medium text-white placeholder:text-zinc-600" />
+              <button id="invNameClear${i}" type="button" tabindex="-1" aria-label="Text leeren"
+                onpointerdown="event.preventDefault(); invClearNameInput(${i})"
+                class="inv-inline-clear ${it.name ? 'has-val' : ''}">×</button>
             </div>
-            <p class="text-[10px] text-zinc-500">Oder Werte oben direkt korrigieren.</p>
-          </div>` : ''}
+            <div class="flex shrink-0 rounded-lg overflow-hidden border border-zinc-800" role="group" aria-label="Buchungsart" title="Lager = in den Bestand · Direkt = sofort verzehrt · Sonst. = kein Lebensmittel">${seg}</div>
+            <button type="button" onclick="invDraftDeleteItem(${i})" aria-label="Position entfernen" title="Position entfernen"
+              class="shrink-0 w-8 h-8 -mr-1 rounded-lg flex items-center justify-center text-zinc-500 hover:text-rose-400 hover:bg-rose-500/15 active:bg-rose-500/25 transition">
+              ${uiIcon('trash', 'w-3.5 h-3.5')}
+            </button>
+          </div>
+          <div class="grid grid-cols-[4.25rem_1fr_5.25rem] gap-1.5 items-center">
+            <label class="flex items-center gap-1 min-w-0 text-[10px] text-zinc-500">
+              <span class="shrink-0">×</span>
+              <input type="text" inputmode="decimal" enterkeyhint="next" value="${it.quantity}"
+                aria-label="Menge"
+                onfocus="invDraftFieldFocus(this, ${i}, 'quantity')"
+                oninput="invDraftSetLive(${i}, 'quantity', this.value, this)"
+                onchange="invDraftSet(${i}, 'quantity', this.value)"
+                class="inv-inline-input w-full text-xs text-zinc-100 tabular-nums" />
+            </label>
+            <label class="flex items-center gap-1 min-w-0 text-[10px] text-zinc-500">
+              <input type="text" inputmode="decimal" enterkeyhint="next" value="${it.packSizeGrams}"
+                aria-label="Inhalt je ${unitLabel}"
+                onfocus="invDraftFieldFocus(this, ${i}, 'packSizeGrams')"
+                oninput="invDraftSetLive(${i}, 'packSizeGrams', this.value, this)"
+                onchange="invDraftSet(${i}, 'packSizeGrams', this.value)"
+                class="inv-inline-input w-full text-xs tabular-nums ${warn ? 'text-cyan-300 border-cyan-500/50' : 'text-zinc-200'}" />
+              <span class="shrink-0 text-[10px] text-zinc-500">${invEsc(unitLabel)}</span>
+            </label>
+            <label class="flex items-center justify-end gap-0.5 min-w-0 text-[10px] text-zinc-500">
+              <input type="text" inputmode="decimal" enterkeyhint="done"
+                aria-label="Preis in Euro"
+                value="${it.depositSuppressed ? '0,00' : it.totalPrice}"
+                ${it.depositSuppressed ? 'disabled' : `onfocus="invDraftFieldFocus(this, ${i}, 'totalPrice')" oninput="invDraftSetLive(${i}, 'totalPrice', this.value, this)" onchange="invDraftSet(${i}, 'totalPrice', this.value)"`}
+                class="inv-inline-input w-full text-right text-xs font-semibold tabular-nums ${it.depositSuppressed ? 'text-zinc-500 cursor-not-allowed opacity-70' : 'text-white'}" />
+              <span class="shrink-0 text-[10px] text-zinc-400">€</span>
+            </label>
+          </div>
+          <div class="flex items-center justify-between gap-2 text-[10px] text-zinc-500 leading-tight">
+            <div class="min-w-0 truncate">${invEsc(it.rawName)}${it.category ? ` · ${invEsc(it.category)}` : ''}${it.known ? ` · <span class="text-cyan-400">${it.aliasKnown ? 'bekannt' : 'Stamm'}</span>` : ' · <span class="text-sky-400">neu</span>'}${uwConv ? ` · <span class="text-emerald-400">${uwConv.approx ? '~' : ''}${uwFmtPieces(uwConv.pieces)} Stk</span>` : ''}</div>
+            <button type="button" onclick="invDisputeToggle(${i})" class="shrink-0 inline-flex items-center gap-0.5 ${it.disputeOpen ? 'text-cyan-300' : 'text-zinc-500 hover:text-cyan-300'}">${uiIcon('flag', 'w-2.5 h-2.5')}<span>Einspruch</span></button>
+          </div>
+          ${it.depositSuppressed
+            ? `<div class="flex flex-wrap items-center gap-1.5">
+                <span class="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-zinc-900 text-zinc-500 border border-zinc-800 line-through">Pfand (1320)</span>
+                <span class="text-[10px] text-cyan-300">Kein Pfand (auswärts/Gastro)${Number(it.origDepositPrice) > 0 ? ` · urspr. ${invEur(it.origDepositPrice)}` : ''}</span>
+              </div>`
+            : (typeof saEnabled === 'function' && saEnabled() && typeof saRenderTagChips === 'function'
+              ? saRenderTagChips(i, it)
+              : `<div class="flex flex-wrap gap-1"><button type="button" onclick="invDraftToggleDeposit(${i})" aria-pressed="${it.accountTag === 'DEPOSIT'}" class="px-2 py-0.5 rounded-md text-[10px] font-semibold transition ${it.accountTag === 'DEPOSIT' ? 'bg-cyan-400 text-zinc-950' : 'bg-zinc-950 text-zinc-500 hover:text-white border border-zinc-800'}">Pfand (1320)</button></div>`)}
+          <div id="invRowWarn${i}" class="text-[10px] text-cyan-400 ${warn ? '' : 'hidden'}">Menge unbekannt – wird archiviert, aber nicht in den Bestand gebucht.</div>
+          ${type === 'DIRECT_FOOD' ? `
+            ${invLinkSelectHtml(i, it)}
+            ${it.linkEntryId ? '<div class="text-[10px] text-cyan-400">Nährwerte aus dem Log-Eintrag, kein zweiter Log-Eintrag. Der Bon ersetzt den unbewerteten Beleg und wird mit dem Eintrag verknüpft.</div>' : `
+            <div class="flex items-center justify-between gap-2 flex-wrap">
+              <label class="flex items-center gap-1.5 text-[11px] text-zinc-300"><input type="checkbox" ${it.logToDaily ? 'checked' : ''} onchange="invDraftSet(${i}, 'logToDaily', this.checked)" class="accent-sky-400"> Ins heutige Daily Log übernehmen</label>
+              ${it.nutritionSource === 'ai_receipt_estimate' && Number(it.estKcal) > 0 ? `<span class="text-[10px] px-1.5 py-0.5 rounded-md bg-sky-400/15 text-sky-300 border border-sky-400/30">~ ${Math.round(Number(it.estKcal))} kcal · KI</span>` : ''}
+            </div>`}
+            ${it.linkEntryId ? '' : `
+            <label class="flex items-center gap-2.5 min-h-[38px] px-2.5 rounded-xl border ${it.guestPct > 0 ? 'bg-sky-400/15 border-sky-400/50 text-white' : 'bg-zinc-950 border-zinc-800 text-zinc-300'} text-[11px] font-medium cursor-pointer select-none">
+              <input type="checkbox" ${it.guestPct > 0 ? 'checked' : ''} onchange="invDraftSet(${i}, 'guestOn', this.checked)" class="accent-sky-400 w-4 h-4 shrink-0"> Für Dritte / eingeladen
+            </label>
+            ${it.guestPct > 0 ? `<div class="flex items-center gap-1">
+              <span class="text-[10px] text-zinc-500 mr-0.5">Anteil</span>
+              ${[25, 50, 75, 100].map(v => `<button type="button" onclick="invDraftSet(${i}, 'guestPct', ${v})" aria-pressed="${Math.round(it.guestPct) === v}"
+                class="flex-1 min-h-[34px] rounded-lg border text-[11px] font-semibold ${Math.round(it.guestPct) === v ? 'bg-sky-400 text-zinc-950 border-sky-400' : 'bg-zinc-950 text-zinc-300 border-zinc-800 hover:text-white'}">${v} %</button>`).join('')}
+              <input type="text" inputmode="decimal" value="${Math.round(it.guestPct * 10) / 10}" onchange="invDraftSet(${i}, 'guestPct', this.value)" aria-label="Anteil in Prozent"
+                class="w-14 min-h-[34px] px-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-[11px] text-white text-center focus:outline-none focus:border-sky-400" />
+            </div>` : ''}
+            ${it.guestPct > 0 ? `<div id="invRowGuest${i}" class="text-[10px] text-sky-300">Dein Anteil: ${invEur((Number(it.totalPrice) || 0) * (1 - invGuestPct(it) / 100))} · Dritte: ${invEur((Number(it.totalPrice) || 0) * invGuestPct(it) / 100)}${it.logToDaily && invGuestPct(it) < 100 ? ` · ins Log: ${Math.round((Number(it.estKcal) || 0) * (1 - invGuestPct(it) / 100))} kcal` : ''}</div>` : ''}`}
+            ${it.logToDaily && !it.linkEntryId && invGuestPct(it) < 100 ? `<div class="grid grid-cols-4 gap-1.5">${[['estKcal', 'kcal'], ['estProtein', 'P (g)'], ['estCarbs', 'KH (g)'], ['estFat', 'F (g)']].map(([f, l]) => `
+              <label class="text-[10px] text-zinc-500">${l}
+                <input type="text" inputmode="decimal" value="${Math.round((Number(it[f]) || 0) * 10) / 10}" onchange="invDraftSet(${i}, '${f}', this.value)"
+                  class="mt-0.5 w-full px-1.5 py-1 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-white focus:outline-none focus:border-sky-400" />
+              </label>`).join('')}</div>` : ''}` : ''}
+          ${(() => { const ex = type === 'STOCK' ? state.inventory[it.invKey] : null; return ex && ex.currentGrams > 0 && invIsEstimated(ex) ? '<div class="text-[10px] text-sky-300">Bestand war geschätzt – wird mit diesem Bon-Preis neu bewertet.</div>' : ''; })()}
+          <details ${showDetailsOpen ? 'open' : ''} class="pt-0.5">
+            <summary class="text-[10px] text-zinc-500 hover:text-zinc-300 cursor-pointer select-none inline-flex items-center gap-1">Optionen${it.trackDiscreteUnits ? ' · Stück' : ''}${curAct && typeof CO2_ACTIVITIES !== 'undefined' && CO2_ACTIVITIES[curAct] ? ` · ${invEsc(CO2_ACTIVITIES[curAct].label)}` : ''}</summary>
+            <div class="mt-1.5 space-y-1.5 pl-1 border-l border-zinc-800">
+              <div class="flex items-center justify-between gap-2 flex-wrap">
+                <label class="flex items-center gap-1.5 text-[10px] text-zinc-400 cursor-pointer select-none">
+                  <input type="checkbox" ${it.trackDiscreteUnits ? 'checked' : ''} onchange="invDraftSet(${i}, 'trackDiscreteUnits', this.checked)" class="accent-cyan-500">
+                  <span>Stückzahl mitführen${it.unitLabel && it.trackDiscreteUnits ? ` (${invEsc(it.unitLabel)})` : ''}</span>
+                </label>
+                ${it.trackDiscreteUnits && !it.pieceCountManualOverride
+                  ? '<span class="px-1.5 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-[10px]">Auto</span>'
+                  : (it.pieceCountManualOverride
+                    ? `<span class="inline-flex items-center gap-1.5 text-[10px] text-zinc-500"><span>Manuell</span><button type="button" onclick="invDraftSet(${i}, 'trackDiscreteUnitsAuto', true)" class="text-sky-300 hover:text-sky-200 underline">Auto</button></span>`
+                    : '')}
+              </div>
+              ${hasCo2 ? `<label class="flex items-center justify-between gap-2 text-[10px] text-zinc-500">
+                <span class="shrink-0 inline-flex items-center gap-1">${uiIcon('leaf', 'w-3 h-3 text-emerald-400')}<span>CO₂</span></span>
+                <select onchange="invDraftSet(${i}, 'activityType', this.value)" class="flex-1 min-w-0 px-2 py-1 rounded-lg bg-zinc-950 border border-zinc-800 text-[11px] text-zinc-200 focus:outline-none focus:border-cyan-500">
+                  <option value="">– keine CO₂-Buchung –</option>
+                  ${CO2_ACTIVITY_IDS.map(id => `<option value="${id}" ${curAct === id ? 'selected' : ''}>${invEsc(CO2_ACTIVITIES[id].label)}</option>`).join('')}
+                </select>
+              </label>` : ''}
+            </div>
+          </details>
+          ${it.disputeOpen ? `
+            <div class="rounded-xl bg-cyan-500/10 border border-cyan-500/30 p-2 space-y-1.5">
+              <input type="text" id="invDisputeHint${i}" placeholder="Was stimmt nicht? z. B. „1 kg, kein Lebensmittel, Preis 2,49“"
+                class="w-full px-2 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-[11px] text-white focus:outline-none focus:border-cyan-500" />
+              <div class="flex gap-1.5">
+                <button type="button" ${it.disputeBusy ? 'disabled' : ''} onclick="invDisputeReevaluate(${i})" class="flex-1 py-1.5 rounded-lg bg-cyan-500/25 hover:bg-cyan-500/35 text-cyan-100 text-[11px] font-semibold">${it.disputeBusy ? '…' : 'Neu auswerten'}</button>
+                <button type="button" onclick="invDisputeReject(${i})" class="flex-1 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-[11px] font-semibold">Ablehnen</button>
+              </div>
+              <p class="text-[10px] text-zinc-500">Oder Werte oben direkt korrigieren.</p>
+            </div>` : ''}
+        </div>
       </div>`;
   }).join('');
 
+  const tipOpen = invTipValue(invDraft.tip_amount) > 0;
   openModal(`
-    <div class="space-y-3">
-      <div class="flex items-start justify-between gap-2">
-        <div>
-          <h3 class="text-base font-semibold text-white">Bon prüfen</h3>
-          <p class="text-[11px] text-zinc-400">Jede Position ist Lager (Vorrat), Direkt (sofort verzehrt) oder Sonstiges. Werte können vor dem Buchen korrigiert werden.</p>
+    <div class="inv-review-modal">
+      <div class="inv-review-header space-y-2">
+        <div class="flex items-center justify-between gap-2">
+          <div class="flex items-center gap-2 min-w-0">
+            <h3 class="text-[15px] font-semibold text-white truncate">Bon prüfen</h3>
+            <span class="shrink-0 px-2 py-0.5 rounded-full bg-zinc-800 text-[10px] font-semibold text-zinc-300 tabular-nums">${count} Pos.</span>
+          </div>
+          <button type="button" onclick="invClearUndoBanner(); invCloseSuggest(); invDraft = null; invClearLastReceipt(); closeModal()"
+            aria-label="Schließen" class="shrink-0 w-9 h-9 -mr-1.5 rounded-xl flex items-center justify-center text-zinc-400 hover:text-white hover:bg-zinc-800 transition text-base">✕</button>
         </div>
-        <button type="button" onclick="invDraft = null; invClearLastReceipt(); closeModal()" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
-      </div>
-      ${typeof sfIsBlockedNonEmberMerchant === 'function' && sfIsBlockedNonEmberMerchant(invDraft.store) ? `<div class="rounded-xl bg-cyan-500/15 border border-cyan-500/40 px-3 py-2 text-[11px] text-cyan-200">Hinweis: <strong>${invEsc(invDraft.store)}</strong> ist als Fremd-/Reise-Händler (Nicht-ember) markiert. Dieser Beleg gehört i. d. R. direkt nach Stash und wird in der ember-Bonauswertung ausgeblendet.</div>` : ''}
-      ${invReceiptPreviewHtml(invLastReceiptImg)}
-      ${invLastReceiptImg && invLastReceiptImg.base64 ? `<label class="flex items-center gap-2.5 px-3 py-2 rounded-xl bg-zinc-900/80 border border-border text-xs text-zinc-200 cursor-pointer select-none">
-        <input type="checkbox" ${invDraft.archiveToDms !== false ? 'checked' : ''} onchange="if (invDraft) invDraft.archiveToDms = this.checked" class="accent-cyan-500 w-4 h-4 shrink-0">
-        <span>Originalbeleg im DMS archivieren (Foto/PDF für ember &amp; Stash)</span>
-      </label>` : ''}
-      <div class="grid grid-cols-3 gap-1.5">
-        <label class="text-[10px] text-zinc-500">Markt
-          <input type="text" value="${invEsc(invDraft.store)}" onchange="invDraft.store = this.value.trim() || 'Unbekannt'"
-            class="mt-0.5 w-full px-2 py-1.5 rounded-lg bg-zinc-900 border border-border text-xs text-white focus:outline-none focus:border-cyan-500" />
-        </label>
-        <label class="text-[10px] text-zinc-500">Datum
-          <input type="date" value="${invEsc(invDraft.date)}" onchange="invDraft.date = this.value || getTodayStr()"
-            class="mt-0.5 w-full px-2 py-1.5 rounded-lg bg-zinc-900 border border-border text-xs text-white focus:outline-none focus:border-cyan-500" />
-        </label>
-        <label class="text-[10px] text-zinc-500">Artikelsumme (€)
-          <input type="text" inputmode="decimal" value="${invDraft.totalAmount}" onchange="invDraft.totalAmount = Math.max(0, invRound(invNum(this.value), 2)); invSyncTipInputs();"
-            class="mt-0.5 w-full px-2 py-1.5 rounded-lg bg-zinc-900 border border-border text-xs text-white focus:outline-none focus:border-cyan-500" />
-        </label>
-      </div>
-      <div class="flex gap-1 p-1 rounded-xl bg-zinc-900 border border-border" role="group" aria-label="Beleg-Art">
-        <button type="button" onclick="invDraftToggleAway(false)" aria-pressed="${!invDraft.isAwayOrGastro}"
-          class="flex-1 py-1.5 px-2 rounded-lg text-[11px] font-semibold transition ${!invDraft.isAwayOrGastro ? 'bg-emerald-500 text-zinc-950' : 'text-zinc-400 hover:text-white'}">Einkauf / Zuhause</button>
-        <button type="button" onclick="invDraftToggleAway(true)" aria-pressed="${!!invDraft.isAwayOrGastro}"
-          class="flex-1 py-1.5 px-2 rounded-lg text-[11px] font-semibold transition ${invDraft.isAwayOrGastro ? 'bg-cyan-500 text-zinc-950' : 'text-zinc-400 hover:text-white'}">Auswärts / Gastro</button>
-      </div>
-      ${invDraft.isAwayOrGastro ? (() => {
-        const suppressed = invDraft.items.filter(x => x.depositSuppressed);
-        const supSum = invRound(suppressed.reduce((s, x) => s + (Number(x.origDepositPrice) || 0), 0), 2);
-        return `<div class="rounded-xl bg-cyan-500/10 border border-cyan-500/30 px-3 py-1.5 text-[11px] text-cyan-200">
-          ${suppressed.length
-            ? `Pfand unterdrückt (auswärts/Gastro): <strong>0,00 €</strong>${supSum > 0 ? ` · urspr. ${invEur(supSum)} bleibt im gezahlten Gesamtbetrag als Ausgabe (kein Pfandguthaben 1320)` : ''}.`
-            : 'Auswärts / Gastro aktiv: Pfand-Positionen werden automatisch auf <strong>0,00 €</strong> / kein Pfand gesetzt.'}
-        </div>`;
-      })() : ''}
-      <div id="invReviewList" class="space-y-2 max-h-[48vh] overflow-y-auto pr-0.5">${rows || '<p class="text-xs text-zinc-500">Keine Positionen erkannt.</p>'}</div>
-      <details class="rounded-2xl bg-zinc-900/70 border border-border p-2.5">
-        <summary class="text-[11px] text-zinc-400 cursor-pointer select-none">${uiIcon('flag', 'w-3 h-3 inline -mt-0.5')} Einspruch gegen die gesamte Auswertung</summary>
-        <div class="mt-2 space-y-1.5">
-          <input type="text" id="invDisputeAllHint" placeholder="z. B. „Datum ist 12.03., Markt ist EDEKA, Pfand fehlt“"
-            class="w-full px-2 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-[11px] text-white focus:outline-none focus:border-cyan-500" />
-          <button type="button" id="invDisputeAllBtn" onclick="invDisputeWholeReceipt()" class="w-full py-1.5 rounded-lg bg-cyan-500/25 hover:bg-cyan-500/35 text-cyan-100 text-[11px] font-semibold">Bon neu auswerten</button>
+        <div class="grid grid-cols-[1fr_7.5rem_5.25rem] gap-1.5 items-end">
+          <label class="text-[9px] uppercase tracking-wider text-zinc-500">Markt
+            <input type="text" value="${invEsc(invDraft.store)}" onchange="invDraft.store = this.value.trim() || 'Unbekannt'"
+              class="inv-inline-input mt-0.5 w-full text-xs font-medium text-white bg-zinc-900/70 border border-zinc-800/80" />
+          </label>
+          <label class="text-[9px] uppercase tracking-wider text-zinc-500">Datum
+            <input type="date" value="${invEsc(invDraft.date)}" onchange="invDraft.date = this.value || getTodayStr()"
+              class="inv-inline-input mt-0.5 w-full text-xs text-white bg-zinc-900/70 border border-zinc-800/80" />
+          </label>
+          <label class="text-[9px] uppercase tracking-wider text-zinc-500">Bon (€)
+            <input type="text" inputmode="decimal" value="${invDraft.totalAmount}"
+              oninput="invDraft.totalAmount = Math.max(0, invRound(invNum(this.value), 2)); invSyncTipInputs();"
+              onchange="invDraft.totalAmount = Math.max(0, invRound(invNum(this.value), 2)); invSyncTipInputs();"
+              class="inv-inline-input mt-0.5 w-full text-xs text-right font-semibold text-white bg-zinc-900/70 border border-zinc-800/80 tabular-nums" />
+          </label>
         </div>
-      </details>
-      <div class="sticky -bottom-5 z-10 -mx-5 px-5 pt-2.5 pb-4 bg-card/95 backdrop-blur-sm border-t border-border space-y-2">
-        <div class="rounded-xl bg-zinc-900/80 border border-border p-2 space-y-1.5">
-          <div class="grid grid-cols-2 gap-1.5">
-            <label class="text-[10px] text-zinc-400">Trinkgeld (€)
-              <input type="text" id="invDraftTip" inputmode="decimal" placeholder="0,00" value="${invTipValue(invDraft.tip_amount) > 0 ? invFmtDec(invDraft.tip_amount) : ''}" oninput="invDraftSetTip(this.value)" onchange="invDraftSetTip(this.value); this.value = invTipValue(invDraft.tip_amount) > 0 ? invFmtDec(invDraft.tip_amount) : ''"
-                class="mt-0.5 w-full px-2 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-white focus:outline-none focus:border-cyan-500" />
-            </label>
-            <label class="text-[10px] text-zinc-400">Gezahlter Gesamtbetrag (€)
-              <input type="text" id="invDraftPaidTotal" inputmode="decimal" placeholder="${invFmtDec(invDraftBaseTotal())}" value="${invDraftGrandTotal() > 0 ? invFmtDec(invDraftGrandTotal()) : ''}" onchange="invDraftSetPaidTotal(this.value); this.value = invDraftGrandTotal() > 0 ? invFmtDec(invDraftGrandTotal()) : ''"
-                class="mt-0.5 w-full px-2 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-white font-semibold focus:outline-none focus:border-cyan-500" />
+        <div class="flex gap-1 p-0.5 rounded-xl bg-zinc-900 border border-border" role="group" aria-label="Beleg-Art">
+          <button type="button" onclick="invDraftToggleAway(false)" aria-pressed="${!invDraft.isAwayOrGastro}"
+            class="flex-1 py-1 px-2 rounded-lg text-[11px] font-semibold transition ${!invDraft.isAwayOrGastro ? 'bg-emerald-500 text-zinc-950' : 'text-zinc-400 hover:text-white'}">Einkauf / Zuhause</button>
+          <button type="button" onclick="invDraftToggleAway(true)" aria-pressed="${!!invDraft.isAwayOrGastro}"
+            class="flex-1 py-1 px-2 rounded-lg text-[11px] font-semibold transition ${invDraft.isAwayOrGastro ? 'bg-cyan-500 text-zinc-950' : 'text-zinc-400 hover:text-white'}">Auswärts / Gastro</button>
+        </div>
+      </div>
+
+      <div id="invReviewList" class="inv-review-body space-y-1.5">
+        ${typeof sfIsBlockedNonEmberMerchant === 'function' && sfIsBlockedNonEmberMerchant(invDraft.store) ? `<div class="rounded-xl bg-cyan-500/15 border border-cyan-500/40 px-3 py-2 text-[11px] text-cyan-200">Hinweis: <strong>${invEsc(invDraft.store)}</strong> ist als Fremd-/Reise-Händler (Nicht-ember) markiert. Dieser Beleg gehört i. d. R. direkt nach Stash und wird in der ember-Bonauswertung ausgeblendet.</div>` : ''}
+        ${invDraft.isAwayOrGastro ? (() => {
+          const suppressed = invDraft.items.filter(x => x.depositSuppressed);
+          const supSum = invRound(suppressed.reduce((s, x) => s + (Number(x.origDepositPrice) || 0), 0), 2);
+          return `<div class="rounded-xl bg-cyan-500/10 border border-cyan-500/30 px-3 py-1.5 text-[11px] text-cyan-200">
+            ${suppressed.length
+              ? `Pfand unterdrückt (auswärts/Gastro): <strong>0,00 €</strong>${supSum > 0 ? ` · urspr. ${invEur(supSum)} bleibt als Ausgabe` : ''}.`
+              : 'Auswärts / Gastro aktiv: Pfand-Positionen werden auf <strong>0,00 €</strong> gesetzt.'}
+          </div>`;
+        })() : ''}
+        ${(invLastReceiptImg && invLastReceiptImg.base64) ? `<details class="rounded-xl bg-zinc-900/70 border border-border px-2.5 py-1.5">
+          <summary class="text-[11px] text-zinc-400 cursor-pointer select-none">Belegbild &amp; DMS-Archivierung</summary>
+          <div class="mt-2 space-y-2">
+            ${invReceiptPreviewHtml(invLastReceiptImg)}
+            <label class="flex items-center gap-2 text-xs text-zinc-200 cursor-pointer select-none">
+              <input type="checkbox" ${invDraft.archiveToDms !== false ? 'checked' : ''} onchange="if (invDraft) invDraft.archiveToDms = this.checked" class="accent-cyan-500 w-4 h-4 shrink-0">
+              <span>Originalbeleg im DMS archivieren (Foto/PDF)</span>
             </label>
           </div>
-          ${(() => {
-            const targets = invTipQuickTargets(invDraftBaseTotal());
-            return targets.length ? `<div class="flex items-center gap-1 flex-wrap"><span class="text-[10px] text-zinc-500 mr-0.5">Aufrunden:</span>${targets.map(t => `<button type="button" onclick="invDraftRoundTip(${t})" class="px-2 py-0.5 rounded-md bg-zinc-950 hover:bg-zinc-800 border border-zinc-800 text-[10px] font-semibold text-cyan-300 transition">${invFmtDec(t)} €</button>`).join('')}</div>` : '';
-          })()}
-        </div>
+        </details>` : ''}
+        ${rows || '<p class="text-xs text-zinc-500 text-center py-8">Keine Positionen im Bon.</p>'}
+        <details class="rounded-2xl bg-zinc-900/70 border border-border p-2.5 mt-2">
+          <summary class="text-[11px] text-zinc-400 cursor-pointer select-none">${uiIcon('flag', 'w-3 h-3 inline -mt-0.5')} Einspruch gegen die gesamte Auswertung</summary>
+          <div class="mt-2 space-y-1.5">
+            <input type="text" id="invDisputeAllHint" placeholder="z. B. „Datum ist 12.03., Markt ist EDEKA, Pfand fehlt“"
+              class="w-full px-2 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-[11px] text-white focus:outline-none focus:border-cyan-500" />
+            <button type="button" id="invDisputeAllBtn" onclick="invDisputeWholeReceipt()" class="w-full py-1.5 rounded-lg bg-cyan-500/25 hover:bg-cyan-500/35 text-cyan-100 text-[11px] font-semibold">Bon neu auswerten</button>
+          </div>
+        </details>
+      </div>
+
+      <div id="invSuggestPopover" class="hidden" role="listbox" aria-label="Artikelstamm-Vorschläge"></div>
+      <div id="invUndoBanner" class="hidden" role="status" aria-live="polite"></div>
+
+      <div class="inv-review-footer space-y-2">
+        <details ${tipOpen ? 'open' : ''} class="rounded-xl bg-zinc-900/70 border border-border/80 px-2.5 py-1.5">
+          <summary class="text-[10px] text-zinc-400 cursor-pointer select-none flex items-center justify-between">
+            <span>Trinkgeld / Zahlbetrag anpassen</span>
+            <span class="text-zinc-300 font-semibold tabular-nums">${tipOpen ? `+${invEur(invTipValue(invDraft.tip_amount))}` : invEur(invDraftGrandTotal())}</span>
+          </summary>
+          <div class="mt-2 space-y-1.5">
+            <div class="grid grid-cols-2 gap-1.5">
+              <label class="text-[10px] text-zinc-400">Trinkgeld (€)
+                <input type="text" id="invDraftTip" inputmode="decimal" placeholder="0,00" value="${tipOpen ? invFmtDec(invDraft.tip_amount) : ''}" oninput="invDraftSetTip(this.value)" onchange="invDraftSetTip(this.value); this.value = invTipValue(invDraft.tip_amount) > 0 ? invFmtDec(invDraft.tip_amount) : ''"
+                  class="mt-0.5 w-full px-2 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-white focus:outline-none focus:border-cyan-500" />
+              </label>
+              <label class="text-[10px] text-zinc-400">Gezahlter Gesamtbetrag (€)
+                <input type="text" id="invDraftPaidTotal" inputmode="decimal" placeholder="${invFmtDec(invDraftBaseTotal())}" value="${invDraftGrandTotal() > 0 ? invFmtDec(invDraftGrandTotal()) : ''}" onchange="invDraftSetPaidTotal(this.value); this.value = invDraftGrandTotal() > 0 ? invFmtDec(invDraftGrandTotal()) : ''"
+                  class="mt-0.5 w-full px-2 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-white font-semibold focus:outline-none focus:border-cyan-500" />
+              </label>
+            </div>
+            ${(() => {
+              const targets = invTipQuickTargets(invDraftBaseTotal());
+              return targets.length ? `<div class="flex items-center gap-1 flex-wrap"><span class="text-[10px] text-zinc-500 mr-0.5">Aufrunden:</span>${targets.map(t => `<button type="button" onclick="invDraftRoundTip(${t})" class="px-2 py-0.5 rounded-md bg-zinc-950 hover:bg-zinc-800 border border-zinc-800 text-[10px] font-semibold text-cyan-300 transition">${invFmtDec(t)} €</button>`).join('')}</div>` : '';
+            })()}
+          </div>
+        </details>
         <div id="invDraftSum" class="text-[11px] text-zinc-400 text-center"></div>
-        <button type="button" onclick="invSaveDraft()"
-          class="w-full py-2.5 rounded-2xl bg-cyan-500 hover:bg-cyan-400 text-zinc-950 font-semibold text-xs transition">
+        <button type="button" onclick="invClearUndoBanner(); invCloseSuggest(); invSaveDraft()"
+          class="w-full py-2.5 rounded-2xl bg-cyan-500 hover:bg-cyan-400 active:scale-[0.99] text-zinc-950 font-semibold text-xs transition">
           Einkauf speichern &amp; Bestand buchen
         </button>
       </div>
     </div>
-  `);
+  `, { fullscreen: true });
+
   const newList = document.getElementById('invReviewList');
-  const newBox = document.getElementById('modal-box');
-  if (newList) newList.scrollTop = listTop;
-  if (newBox && boxTop) newBox.scrollTop = boxTop;
+  if (newList) {
+    newList.scrollTop = listTop;
+    invBindReviewSwipe(newList);
+  }
+  invRenderUndoBanner();
   invUpdateDraftSum();
 }
 
